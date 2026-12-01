@@ -82,7 +82,7 @@ if [ "$os" = macos ]; then
   app="$out/CARE Anywhere.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   mv "$out/$launcher" "$app/Contents/MacOS/"
-  mv "$out/python" "$out/postgres" "$out/app" "$app/Contents/Resources/"
+  mv "$out/python" "$out/postgres" "$out/app" "$out/LICENSE" "$app/Contents/Resources/"
   iconset=build/CARE.iconset && rm -rf "$iconset" && mkdir -p "$iconset"
   for size in 16 32 128 256 512; do
     sips -z $size $size assets/icon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
@@ -106,6 +106,10 @@ if [ "$os" = macos ]; then
 </dict>
 </plist>
 PLIST
+  # Sign the whole app (ad hoc: there's no Developer ID). An app whose bundle isn't signed as a
+  # whole is reported as "damaged" by Gatekeeper.
+  codesign --force --deep --sign - "$app"
+  codesign --verify --deep --strict "$app"
 fi
 
 echo "== archive"
@@ -113,6 +117,14 @@ cd "$root/dist"
 if [ "$os" = windows ]; then
   rm -f "$name.zip" && host_py -m zipfile -c "$name.zip" "$name"
   echo "built dist/$name.zip"
+elif [ "$os" = macos ]; then
+  # A disk image with just the app and a shortcut to drag it into Applications.
+  stage=$root/build/dmg && rm -rf "$stage" && mkdir -p "$stage"
+  cp -R "$out/CARE Anywhere.app" "$stage/"
+  ln -s /Applications "$stage/Applications"
+  rm -f "$name.dmg"
+  hdiutil create -volname "CARE Anywhere" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$name.dmg" >/dev/null
+  echo "built dist/$name.dmg"
 else
   tar -czf "$name.tar.gz" "$name"
   echo "built dist/$name.tar.gz"

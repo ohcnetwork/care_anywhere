@@ -81,7 +81,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb imagemagick
 
       - name: Test the launcher
-        run: cd launcher && go test -v ./...
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # webview_go asks pkg-config for WebKitGTK 4.0; the runner has the API-compatible 4.1.
+            mkdir -p build/pkgconfig
+            printf 'Name: webkit2gtk-4.0\nDescription: alias\nVersion: 2.0\nRequires: webkit2gtk-4.1\n' > build/pkgconfig/webkit2gtk-4.0.pc
+            export PKG_CONFIG_PATH=$PWD/build/pkgconfig
+          fi
+          cd launcher && go test -v ./...
 
       - name: Build bundle
         run: ./scripts/build-bundle.sh
@@ -107,6 +114,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.dmg
           compression-level: 0
 
       - uses: actions/upload-artifact@v7

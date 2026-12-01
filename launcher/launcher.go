@@ -194,9 +194,11 @@ func (l *launcher) buildEnv() []string {
 	originsJSON, _ := json.Marshal(origins)
 	plugs, _ := json.Marshal([]map[string]string{{"name": "care_fullbleed_pdf", "package_name": "care_fullbleed_pdf"}})
 	vars := map[string]string{
-		"PYTHONPATH":                 l.pythonPath(),
-		"PYTHONUTF8":                 "1",
-		"PYTHONUNBUFFERED":           "1",
+		"PYTHONPATH":       l.pythonPath(),
+		"PYTHONUTF8":       "1",
+		"PYTHONUNBUFFERED": "1",
+		// The bundle is read-only in spirit (and signed on macOS): bytecode is precompiled at build.
+		"PYTHONDONTWRITEBYTECODE":    "1",
 		"DJANGO_SETTINGS_MODULE":     "config.settings.deployment",
 		"DJANGO_SECRET_KEY":          l.secrets.DjangoSecret,
 		"DJANGO_DEBUG":               "False",

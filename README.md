@@ -44,26 +44,32 @@ Builds of `main` are published as the
 | OS | File | Requirements |
 | --- | --- | --- |
 | Windows 10/11, x64 | `care-anywhere-windows-x64.zip` | WebView2 runtime (built into Windows 11 and most Windows 10) |
-| macOS 12+, Apple silicon | `care-anywhere-macos-arm64.tar.gz` | — |
+| macOS 12+, Apple silicon | `care-anywhere-macos-arm64.dmg` | — |
 | Linux, x64 | `care-anywhere-linux-x64.tar.gz` | glibc; WebKitGTK 4.1 for the window (`libwebkit2gtk-4.1-0`) |
 
 Each is about 190 MB to download and 540 MB unpacked.
 
 ## Run
 
-1. Extract the download anywhere.
+1. Extract the download anywhere (on macOS, open the `.dmg` and drag **CARE Anywhere** to
+   Applications).
 2. Start the launcher:
    - **Windows:** run `care-anywhere.exe`. The build is unsigned, so SmartScreen may warn:
      choose **More info → Run anyway**.
-   - **macOS:** the app is unsigned, so remove the download quarantine first, then open it:
+   - **macOS:** the app is signed ad hoc but not notarized by Apple, so macOS blocks it the
+     first time. Either open it, then go to **System Settings → Privacy & Security** and choose
+     **Open Anyway**, or remove the download quarantine and open it:
 
      ```bash
-     xattr -dr com.apple.quarantine "CARE Anywhere.app"
+     xattr -dr com.apple.quarantine "/Applications/CARE Anywhere.app"
      ```
 
      ```bash
-     open "CARE Anywhere.app"
+     open "/Applications/CARE Anywhere.app"
      ```
+
+     Builds before this change weren't signed as a whole app, which macOS reports as
+     "damaged"; the `xattr` command above opens those too.
 
    - **Linux:** run `./care-anywhere`. Without a desktop, run `./care-anywhere -headless`
      and open the dashboard at `http://127.0.0.1:27099`.

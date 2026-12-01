@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,9 @@ func TestNormalizeName(t *testing.T) {
 }
 
 func TestAnnounceAnswersLookups(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		t.Skip("GitHub's runner VMs don't deliver multicast; run this test on a real machine")
+	}
 	server, err := announce("care-anywhere-test.local")
 	if err != nil {
 		t.Fatalf("announce: %v", err)
