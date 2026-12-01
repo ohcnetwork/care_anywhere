@@ -44,7 +44,7 @@ curl -fsS "$web/runtime-env.js" | grep -q "$web" || fail "runtime-env.js missing
 curl -fsS "$web/health/" >/dev/null || fail "API health check failed through the web server"
 curl -fsS -X POST "$web/api/v1/auth/login/" -H "Content-Type: application/json" \
   -d "{\"username\":\"admin\",\"password\":\"$password\"}" | grep -q '"access"' || fail "admin sign-in failed"
-grep -q "ready\." "$data/logs/worker.log" || fail "Celery worker did not connect to the task queue"
+grep -q "Connected to redis" "$data/logs/worker.log" || fail "Celery worker did not connect to the task queue"
 echo "checks passed"
 
 for chrome in google-chrome chromium "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \

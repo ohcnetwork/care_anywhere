@@ -181,6 +181,7 @@ func (l *launcher) buildEnv() []string {
 	vars := map[string]string{
 		"PYTHONPATH":                 l.pythonPath(),
 		"PYTHONUTF8":                 "1",
+		"PYTHONUNBUFFERED":           "1",
 		"DJANGO_SETTINGS_MODULE":     "config.settings.deployment",
 		"DJANGO_SECRET_KEY":          l.secrets.DjangoSecret,
 		"DJANGO_DEBUG":               "False",
@@ -440,11 +441,13 @@ func (l *launcher) startWorker(s *service) error {
 	// ponytail: solo pool (one task at a time) works the same on every OS; use threads if
 	// background work queues up.
 	from := l.logSize(s)
+	// A single worker needs no gossip, mingle or heartbeat with other workers.
 	if err := l.startProcess(s, l.python, "-m", "celery", "--app=config.celery_app", "worker",
-		"--pool=solo", "--loglevel=info"); err != nil {
+		"--pool=solo", "--loglevel=info", "--without-gossip", "--without-mingle", "--without-heartbeat"); err != nil {
 		return err
 	}
-	return l.waitForLog(s, from, " ready.")
+	// Core's logging settings silence Celery's "ready." line; the consumer's connect line survives.
+	return l.waitForLog(s, from, "Connected to redis")
 }
 
 func (l *launcher) startBeat(s *service) error {
@@ -453,7 +456,7 @@ func (l *launcher) startBeat(s *service) error {
 		"--loglevel=info", "--schedule="+filepath.Join(l.data, "celerybeat-schedule")); err != nil {
 		return err
 	}
-	return l.waitForLog(s, from, "beat: Starting")
+	return l.waitForLog(s, from, "beat v")
 }
 
 func (l *launcher) logSize(s *service) int64 {
