@@ -13,7 +13,7 @@ started by one launcher. Each OS would get its own build; a Windows build would 
 macOS or Linux.
 
 **Status:** there is no app to download. So far the repo only shows that CARE can start and
-render PDFs without WeasyPrint's native libraries. See [docs/stack.md](docs/stack.md) for the
+render PDFs without WeasyPrint's native libraries, checked by CI on Linux, macOS and Windows. See [docs/stack.md](docs/stack.md) for the
 planned stack and how it would run on each OS.
 
 ## PDF without native libraries

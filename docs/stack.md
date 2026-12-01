@@ -35,7 +35,7 @@ flowchart LR
 | Launcher | Creates the data folder, generates secrets, starts and stops every service, runs first-run setup, opens the browser | Python script run by the bundled Python, with `start.sh` / `start.command` / `start.bat` to double-click | Decided |
 | Python | Runs CARE's backend and Celery | `python-build-standalone`, a relocatable Python 3.13 with dependencies pre-installed | Decided |
 | CARE backend | API, admin, report generation | Core at the commit in `patches/core/REVISION`, plus the patches in `patches/core/` | Patch verified |
-| PDF engine | Turns report HTML into PDF | `care_fullbleed_pdf` plugin (Rust engine, pip wheels only) instead of WeasyPrint | Verified on macOS; CI check added, not yet run |
+| PDF engine | Turns report HTML into PDF | `care_fullbleed_pdf` plugin (Rust engine, pip wheels only) instead of WeasyPrint | Verified on Linux, macOS and Windows (CI) |
 | Postgres | Database | Portable Postgres binaries, started with `initdb` and `pg_ctl` | Candidate |
 | Redis-compatible server | Cache, Celery queue | Valkey on Linux and macOS, Microsoft Garnet on Windows | Candidate |
 | S3-compatible server | Uploaded files | SeaweedFS, a single Go binary for all three OSes | Candidate |
@@ -54,6 +54,7 @@ without editing core files:
 | `BUCKET_*`, `FILE_UPLOAD_*`, `FACILITY_S3_*` | The bundled S3-compatible server |
 | `JWKS_BASE64`, `DJANGO_SECRET_KEY` | Keys generated once, on first run, and kept in the data folder |
 | `ADDITIONAL_PLUGS` | The plugins shipped in the bundle, starting with `care_fullbleed_pdf` |
+| `FULLBLEED_FONT_DIRS` | The fonts shipped in the bundle (see Known problems) |
 
 The frontend is built with an empty API URL, so it calls `/api` on the address it was loaded
 from. The web server routes those calls to Django.
@@ -87,7 +88,7 @@ Everything except these is the same on all three OSes. All of it is planned, not
 | Django server | Gunicorn, as core uses | Gunicorn, as core uses | Waitress, because Gunicorn doesn't run on Windows |
 | Celery worker | Default worker pool | Default worker pool | `--pool=solo`, because the default pool doesn't work on Windows |
 | Redis-compatible server | Valkey | Valkey | Garnet, because Redis and Valkey have no official Windows builds |
-| File-type detection (`python-magic`) | Works: core's wheel includes `libmagic` | Works: core's wheel includes `libmagic` | `python-magic-bin` 0.4.14 from PyPI, which includes `libmagic`; not yet run on Windows |
+| File-type detection (`python-magic`) | Works: core's wheel includes `libmagic` | Works: core's wheel includes `libmagic` | `python-magic-bin` 0.4.14 from PyPI, which includes `libmagic`; core starts with it (CI) |
 | First-launch warning | None | Gatekeeper warning until the app is signed ($99 a year) | SmartScreen warning until it is signed (about $10 a month) |
 
 Each OS's bundle is built on that OS by GitHub Actions, so no Python packages need
@@ -99,8 +100,8 @@ cross-compiling.
   libraries as soon as it is imported. Pango is hard to bundle on Windows and macOS.
   - Workaround: a temporary core patch makes the import optional, and the fullbleed plugin
     renders PDFs instead.
-  - Verified on macOS with `scripts/check-pdf-without-weasyprint.py`. CI runs it on all three
-    OSes once the repo is on GitHub.
+  - Verified on Linux, macOS and Windows by `scripts/check-pdf-without-weasyprint.py` in CI,
+    both with WeasyPrint absent and with it failing as it does when Pango is missing.
   - The matching upstream issue is drafted in `docs/issue-optional-weasyprint.md`, not filed.
 - **`python-magic` on Windows.** Core imports `magic` when the file-upload API loads, which
   happens at startup. The `python-magic` wheels core uses include `libmagic` for Linux and macOS
@@ -108,8 +109,8 @@ cross-compiling.
   - Fix: on Windows, `prepare-core.sh` requests `python-magic-bin==0.4.14` from PyPI instead.
     Its Windows wheel includes `libmagic.dll` and the file-type database, and supports the one
     call core makes (`magic.from_buffer(..., mime=True)`).
-  - Checked: dependencies resolve for Windows with it.
-  - Not yet run on Windows.
+  - Verified: core starts on Windows in CI, including the file-upload API that imports
+    `magic`. File-type detection itself is not yet exercised.
   - Caveat: its `libmagic` dates from 2017, so a few file types may be detected differently
     than on Linux and macOS.
 - **Translations need `gettext`.** Core's compiled translation files (`.mo`) aren't in Git,
@@ -117,7 +118,16 @@ cross-compiling.
   GNU gettext. Instead, the build compiles them once on Linux and ships the results, so no
   user machine needs gettext. Decided.
 - **psycopg.** Core installs `psycopg[c]`, which compiles from source. The bundle installs
-  `psycopg[binary]` instead, a drop-in replacement with prebuilt wheels. Verified on macOS.
+  `psycopg[binary]` instead, a drop-in replacement with prebuilt wheels. Installs on all three
+  OSes in CI; no database connection is tested yet.
+- **PDF fonts on macOS and Windows (open).** The fullbleed plugin looks for fonts in
+  `/usr/share/fonts` and `/usr/local/share/fonts` by default, which exist only on Linux.
+  Elsewhere it falls back to non-embedded base fonts that cannot show non-Latin text (for
+  example Malayalam or Hindi). In CI, the same test PDF was 25,314 bytes on Linux (fonts
+  embedded) and 997 bytes on macOS and Windows.
+  - Fix: ship fonts in the bundle (for example Noto fonts for the languages CARE supports)
+    and set `FULLBLEED_FONT_DIRS` to that folder. Shipping fonts is decided; which fonts is
+    still open.
 
 ## Resources
 
