@@ -11,9 +11,11 @@ Status markers below:
 
 ## What runs
 
-The user starts the launcher (`care-anywhere`, `care-anywhere.exe` on Windows). It opens a
-status dashboard in the browser, then starts CARE's services. Everything listens only on
-`127.0.0.1`.
+The user starts the launcher, a desktop app (`CARE Anywhere.app` on macOS, `care-anywhere.exe`
+on Windows, `care-anywhere` on Linux). Its window shows the status dashboard while it starts
+CARE's services; **Open CARE** opens CARE in the user's browser. Closing the window stops CARE.
+Everything listens only on `127.0.0.1`. With `-headless` there is no window, and the dashboard
+is at `http://127.0.0.1:47099`.
 
 ```mermaid
 flowchart LR
@@ -32,8 +34,8 @@ flowchart LR
 
 | Part | What it is | Runs as |
 | --- | --- | --- |
-| Launcher | Go program (`launcher/`), one static binary per OS | The program the user starts |
-| Dashboard | Status of every service, logs, sign-in details, Stop button; CARE's palette, font and logo | Inside the launcher, port 47099 |
+| Launcher | Go program (`launcher/`), one binary per OS; its window uses the OS's web view ([webview_go](https://github.com/webview/webview_go): WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) | The program the user starts |
+| Dashboard | Status of every service, logs, sign-in details, Stop button; CARE's palette, font and logo | Inside the launcher, port 47099, shown in its window |
 | CARE web app | `care_fe` built once into static files; the launcher serves them and forwards `/api`, `/admin`, `/staticfiles` and `/health` to Django, so the browser sees one address | Inside the launcher, port 47100 |
 | Cache and task queue | Redis-compatible server ([miniredis](https://github.com/alicebob/miniredis)) | Inside the launcher, port 47103 |
 | File storage | S3-compatible server ([gofakes3](https://github.com/johannesboyne/gofakes3)), files kept in the data folder | Inside the launcher, port 47104 |
@@ -75,8 +77,8 @@ On first run the launcher:
 On every start it starts the cache, task queue and file storage; starts Postgres with `pg_ctl`;
 runs `migrate`, `sync_permissions_roles`, `sync_valueset` and creates the `admin` user if
 missing; then starts the CARE API, the Celery worker and beat, and finally the web app. Each
-step waits for the previous one to be healthy. Stop (dashboard button, Ctrl+C or closing the
-terminal) stops them in reverse order.
+step waits for the previous one to be healthy. Closing the window, the dashboard's Stop button
+or Ctrl+C stops them in reverse order.
 
 Data folder:
 
@@ -92,14 +94,14 @@ the app folder, so a new version doesn't touch the data.
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | Download | `.tar.gz` | `.tar.gz` | `.zip` |
-| Start | `./care-anywhere` | `Start CARE Anywhere.command` | `care-anywhere.exe` |
+| Start | `./care-anywhere` | `CARE Anywhere.app` | `care-anywhere.exe` (windowed; child processes get no console windows) |
+| Window needs | WebKitGTK 4.1 | Built in | WebView2 runtime (built into Windows 11 and most Windows 10) |
 | Postgres binaries | zonky `linux-amd64` | zonky `darwin-arm64v8` | zonky `windows-amd64` |
 | `python-magic` | Core's wheel, includes `libmagic` | Core's wheel, includes `libmagic` | `python-magic-bin` 0.4.14 from PyPI, includes `libmagic.dll` |
 | Stopping child processes | Interrupt signal, then kill after 15 s | Same | Kill (Windows has no interrupt signal for child processes); Postgres stops via `pg_ctl stop` everywhere |
 | First-launch warning | None | Gatekeeper blocks unsigned binaries | SmartScreen warns about unsigned programs |
 
-Each OS's bundle is built on that OS by GitHub Actions, so nothing is cross-compiled except
-the Go launcher.
+Each OS's bundle is built on that OS by GitHub Actions, so nothing is cross-compiled.
 
 ## Known problems
 
@@ -137,6 +139,7 @@ the Go launcher.
 2. **bundle** (Linux, macOS, Windows): `scripts/build-bundle.sh` assembles the bundle, then
    `scripts/smoke-test.sh` starts it with a fresh data folder, waits for every service, checks
    the web app, API health, admin sign-in and the Celery worker, takes screenshots and stops it.
+   `scripts/window-screenshot.sh` then opens the launcher window and captures it.
 3. **release** (pushes to `main`): replaces the `nightly` pre-release with the three bundles.
 
 `.github/workflows/check.yml` separately checks PDF rendering without WeasyPrint.
