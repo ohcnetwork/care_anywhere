@@ -38,7 +38,7 @@ func (l *launcher) startRedis(s *service) error {
 }
 
 // startS3 runs an S3-compatible server inside the launcher, storing files in the data folder.
-// ponytail: request signatures are not verified; the server listens on 127.0.0.1 only.
+// Requests from other devices need a valid presigned URL (see guardS3).
 func (l *launcher) startS3(s *service) error {
 	dir := filepath.Join(l.data, "files")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -49,7 +49,7 @@ func (l *launcher) startS3(s *service) error {
 		return err
 	}
 	faker := gofakes3.New(backend, gofakes3.WithAutoBucket(true), gofakes3.WithInsecureCORS())
-	return l.listen(s, faker.Server())
+	return l.listen(s, l.guardS3(faker.Server()))
 }
 
 // startWeb serves CARE's frontend and forwards API requests to Django, so the browser sees one origin.
@@ -84,9 +84,10 @@ func (l *launcher) startWeb(s *service) error {
 	return nil
 }
 
-// listen serves handler on the service's port on 127.0.0.1.
+// listen serves handler on the service's port: this computer only, or the local network too
+// when a network name is set.
 func (l *launcher) listen(s *service, handler http.Handler) error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.Port))
+	ln, err := net.Listen("tcp", l.listenAddr(s.Port))
 	if err != nil {
 		return err
 	}

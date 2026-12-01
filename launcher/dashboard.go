@@ -22,27 +22,38 @@ type serviceStatus struct {
 }
 
 type status struct {
-	Ready    bool            `json:"ready"`
-	Stopping bool            `json:"stopping"`
-	CareURL  string          `json:"careUrl"`
-	DataDir  string          `json:"dataDir"`
-	Username string          `json:"username"`
-	Password string          `json:"password"`
-	Services []serviceStatus `json:"services"`
+	Ready      bool            `json:"ready"`
+	Stopping   bool            `json:"stopping"`
+	Restarting bool            `json:"restarting"`
+	CareURL    string          `json:"careUrl"`
+	LocalURL   string          `json:"localUrl"`
+	DataDir    string          `json:"dataDir"`
+	Username   string          `json:"username"`
+	Password   string          `json:"password"`
+	Settings   settings        `json:"settings"`
+	BackupDays int             `json:"backupKeepCount"`
+	Services   []serviceStatus `json:"services"`
 }
 
 func (l *launcher) status() status {
+	l.mu.Lock()
+	stopping, restarting := l.stopping && !l.restarting, l.restarting
+	l.mu.Unlock()
 	st := status{
-		Ready:    true,
-		Stopping: l.isStopping(),
-		CareURL:  fmt.Sprintf("http://127.0.0.1:%d", l.port),
-		DataDir:  l.data,
-		Username: "admin",
-		Password: l.secrets.AdminPassword,
+		Ready:      true,
+		Stopping:   stopping,
+		Restarting: restarting,
+		CareURL:    l.careURL(),
+		LocalURL:   fmt.Sprintf("http://127.0.0.1:%d", l.port),
+		DataDir:    l.data,
+		Username:   "admin",
+		Password:   l.secrets.AdminPassword,
+		Settings:   l.getSettings(),
+		BackupDays: backupsKept,
 	}
 	for _, s := range l.services {
 		state, detail := s.get()
-		if state != running && state != done {
+		if state != running && state != done && state != off {
 			st.Ready = false
 		}
 		st.Services = append(st.Services, serviceStatus{s, state, detail})
@@ -71,19 +82,72 @@ func (l *launcher) serveDashboard() (string, error) {
 		}
 	})
 	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, r *http.Request) {
-		// A custom header can't be sent cross-site without a preflight we never allow.
-		if r.Header.Get("X-Care-Anywhere") != "1" {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
 		l.quitOnce.Do(func() { close(l.quit) })
 		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			NetworkName *string `json:"network_name"`
+			BackupDir   *string `json:"backup_dir"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			replyError(w, err)
+			return
+		}
+		restart := false
+		if req.NetworkName != nil {
+			name, err := normalizeName(*req.NetworkName)
+			if err != nil {
+				replyError(w, err)
+				return
+			}
+			restart = name != l.getSettings().NetworkName
+			*req.NetworkName = name
+		}
+		if req.BackupDir != nil && *req.BackupDir != "" {
+			if err := checkWritable(*req.BackupDir); err != nil {
+				replyError(w, err)
+				return
+			}
+		}
+		err := l.updateSettings(func(s *settings) {
+			if req.NetworkName != nil {
+				s.NetworkName = *req.NetworkName
+			}
+			if req.BackupDir != nil {
+				s.BackupDir = *req.BackupDir
+			}
+		})
+		if err != nil {
+			replyError(w, err)
+			return
+		}
+		if restart {
+			go l.restart()
+		}
+		reply(w, map[string]bool{"restarting": restart})
+	})
+	mux.HandleFunc("POST /api/backup", func(w http.ResponseWriter, r *http.Request) {
+		path, err := l.backup()
+		if err != nil {
+			replyError(w, err)
+			return
+		}
+		reply(w, map[string]string{"file": path})
+	})
+	mux.HandleFunc("POST /api/choose-folder", func(w http.ResponseWriter, r *http.Request) {
+		dir, err := chooseFolder()
+		if err != nil {
+			replyError(w, err)
+			return
+		}
+		reply(w, map[string]string{"dir": dir})
 	})
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return "", err
 	}
-	srv := &http.Server{Handler: localOnly(port, mux), ReadHeaderTimeout: 30 * time.Second}
+	srv := &http.Server{Handler: localOnly(port, sameSiteWrites(mux)), ReadHeaderTimeout: 30 * time.Second}
 	go srv.Serve(ln)
 	return fmt.Sprintf("http://127.0.0.1:%d", port), nil
 }
@@ -127,4 +191,27 @@ func mustSub(f fs.FS, dir string) fs.FS {
 		panic(err)
 	}
 	return sub
+}
+
+// sameSiteWrites requires a custom header on every POST: other websites can't send one without
+// a CORS preflight, which the dashboard never allows.
+func sameSiteWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get("X-Care-Anywhere") != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func replyError(w http.ResponseWriter, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 }

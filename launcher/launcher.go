@@ -26,6 +26,7 @@ const (
 	done     = "done"
 	failed   = "failed"
 	stopped  = "stopped"
+	off      = "off"
 )
 
 type service struct {
@@ -80,6 +81,10 @@ type launcher struct {
 	quit       chan struct{}
 	quitOnce   sync.Once
 	stopping   bool
+	restarting bool
+	gen        int // changes on every stop, so per-run loops know to exit
+	settings   settings
+	backupMu   sync.Mutex
 	mu         sync.Mutex
 }
 
@@ -108,6 +113,7 @@ func newLauncher(root, data string, port int) (*launcher, error) {
 	if err := l.loadSecrets(); err != nil {
 		return nil, err
 	}
+	l.loadSettings()
 	l.env = l.buildEnv()
 	l.services = []*service{
 		{Key: "redis", Name: "Cache and task queue", About: "Redis-compatible, built into the launcher", Port: port + 3},
@@ -118,6 +124,7 @@ func newLauncher(root, data string, port int) (*launcher, error) {
 		{Key: "worker", Name: "Background tasks", About: "Celery worker"},
 		{Key: "beat", Name: "Scheduled tasks", About: "Celery beat"},
 		{Key: "web", Name: "CARE web app", About: "CARE's frontend", Port: port},
+		{Key: "mdns", Name: "Network name", About: "Announces CARE's .local name on this network (mDNS)"},
 	}
 	for _, s := range l.services {
 		s.state = waiting
@@ -176,8 +183,15 @@ func (l *launcher) pythonPath() string {
 func (l *launcher) buildEnv() []string {
 	web := fmt.Sprintf("http://127.0.0.1:%d", l.port)
 	s3 := fmt.Sprintf("http://127.0.0.1:%d", l.port+4)
+	s3External := s3
 	redis := fmt.Sprintf("redis://127.0.0.1:%d/0", l.port+3)
-	origins, _ := json.Marshal([]string{web, fmt.Sprintf("http://localhost:%d", l.port)})
+	origins := []string{web, fmt.Sprintf("http://localhost:%d", l.port)}
+	if name := l.getSettings().NetworkName; name != "" {
+		// Browsers on other devices load CARE and upload files through the .local name.
+		origins = append(origins, fmt.Sprintf("http://%s.local:%d", name, l.port))
+		s3External = fmt.Sprintf("http://%s.local:%d", name, l.port+4)
+	}
+	originsJSON, _ := json.Marshal(origins)
 	plugs, _ := json.Marshal([]map[string]string{{"name": "care_fullbleed_pdf", "package_name": "care_fullbleed_pdf"}})
 	vars := map[string]string{
 		"PYTHONPATH":                 l.pythonPath(),
@@ -188,7 +202,7 @@ func (l *launcher) buildEnv() []string {
 		"DJANGO_DEBUG":               "False",
 		"DJANGO_SECURE_SSL_REDIRECT": "False",
 		"DJANGO_SECURE_HSTS_PRELOAD": "False",
-		"CSRF_TRUSTED_ORIGINS":       string(origins),
+		"CSRF_TRUSTED_ORIGINS":       string(originsJSON),
 		"DATABASE_URL":               fmt.Sprintf("postgres://postgres:%s@127.0.0.1:%d/postgres", l.secrets.DBPassword, l.port+2),
 		"REDIS_URL":                  redis,
 		"CELERY_BROKER_URL":          redis,
@@ -196,7 +210,7 @@ func (l *launcher) buildEnv() []string {
 		"BUCKET_KEY":                 l.secrets.S3Key,
 		"BUCKET_SECRET":              l.secrets.S3Secret,
 		"BUCKET_ENDPOINT":            s3,
-		"BUCKET_EXTERNAL_ENDPOINT":   s3,
+		"BUCKET_EXTERNAL_ENDPOINT":   s3External,
 		"FILE_UPLOAD_BUCKET":         "patient-bucket",
 		"FACILITY_S3_BUCKET":         "facility-bucket",
 		"JWKS_BASE64":                l.secrets.JWKS,
@@ -233,6 +247,7 @@ func (l *launcher) startAll() {
 		{"worker", l.startWorker},
 		{"beat", l.startBeat},
 		{"web", l.startWeb},
+		{"mdns", l.startMDNS},
 	}
 	for _, step := range steps {
 		if l.isStopping() {
@@ -249,12 +264,42 @@ func (l *launcher) startAll() {
 		}
 	}
 	log.Print("CARE Anywhere is ready")
-	go l.monitor()
+	gen := l.generation()
+	go l.monitor(gen)
+	go l.backupLoop(gen)
+}
+
+func (l *launcher) generation() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.gen
+}
+
+// restart stops every service and starts them again, for example to apply a new network name.
+func (l *launcher) restart() {
+	l.mu.Lock()
+	if l.restarting || l.stopping {
+		l.mu.Unlock()
+		return
+	}
+	l.restarting = true
+	l.mu.Unlock()
+
+	l.stopAll()
+	for _, s := range l.services {
+		s.cmd, s.exited, s.check, s.stop = nil, nil, nil, nil
+		s.set(waiting, "")
+	}
+	l.env = l.buildEnv()
+	l.mu.Lock()
+	l.stopping, l.restarting = false, false
+	l.mu.Unlock()
+	l.startAll()
 }
 
 // monitor keeps the dashboard's view of each service current.
-func (l *launcher) monitor() {
-	for !l.isStopping() {
+func (l *launcher) monitor(gen int) {
+	for gen == l.generation() && !l.isStopping() {
 		time.Sleep(3 * time.Second)
 		for _, s := range l.services {
 			state, _ := s.get()
@@ -490,11 +535,16 @@ func (l *launcher) waitForLog(s *service, offset int64, marker string) error {
 func (l *launcher) stopAll() {
 	l.mu.Lock()
 	l.stopping = true
+	l.gen++
 	l.mu.Unlock()
 	for i := len(l.services) - 1; i >= 0; i-- {
 		s := l.services[i]
 		state, _ := s.get()
 		if state == waiting || state == stopped || state == done {
+			continue
+		}
+		if state == off {
+			s.set(waiting, "")
 			continue
 		}
 		if s.cmd != nil && s.exited != nil {

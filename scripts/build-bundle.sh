@@ -6,9 +6,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 case "$(uname -s)" in
-  Linux*) os=linux pg=linux-amd64 ;;
-  Darwin*) os=macos pg=darwin-arm64v8 ;;
-  MINGW*|MSYS*|CYGWIN*) os=windows pg=windows-amd64 ;;
+  Linux*) os=linux pg=x86_64-unknown-linux-gnu ;;
+  Darwin*) os=macos pg=aarch64-apple-darwin ;;
+  MINGW*|MSYS*|CYGWIN*) os=windows pg=x86_64-pc-windows-msvc ;;
   *) echo "unsupported OS: $(uname -s)" >&2; exit 1 ;;
 esac
 case "$(uname -m)" in
@@ -50,12 +50,13 @@ echo "== static files"
 "$py" -m compileall -q -j 0 "$out/app" >/dev/null || true
 
 echo "== postgres $pg_version ($pg)"
-jar=build/postgres-$pg-$pg_version.jar
-[ -f "$jar" ] || curl -fsSL -o "$jar" \
-  "https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-$pg/$pg_version/embedded-postgres-binaries-$pg-$pg_version.jar"
-rm -rf build/pg && mkdir -p build/pg "$out/postgres"
-host_py -m zipfile -e "$jar" build/pg
-host_py -c "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='tar')" build/pg/postgres-*.txz "$out/postgres"
+# Full, relocatable PostgreSQL builds (server and client tools such as pg_dump for backups).
+tgz=build/postgresql-$pg_version-$pg.tar.gz
+[ -f "$tgz" ] || curl -fsSL -o "$tgz" \
+  "https://github.com/theseus-rs/postgresql-binaries/releases/download/$pg_version/postgresql-$pg_version-$pg.tar.gz"
+rm -rf build/pg && mkdir -p build/pg
+host_py -c "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='tar')" "$tgz" build/pg
+mv build/pg/postgresql-$pg_version-$pg "$out/postgres"
 
 echo "== frontend"
 cp -R "$frontend" "$out/app/web"

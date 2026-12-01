@@ -27,18 +27,21 @@ fail() {
   exit 1
 }
 
-echo "waiting for CARE Anywhere to be ready"
-start=$(date +%s)
-while :; do
-  st=$(curl -fsS "$dash/api/status" 2>/dev/null) || st=""
-  case "$st" in
-    *'"ready":true'*) break ;;
-    *'"state":"failed"'*) fail "a service failed: $st" ;;
-  esac
-  kill -0 "$pid" 2>/dev/null || fail "launcher exited"
-  [ $(( $(date +%s) - start )) -lt 1200 ] || fail "not ready after 20 minutes: $st"
-  sleep 5
-done
+wait_ready() {
+  echo "waiting for CARE Anywhere to be ready"
+  start=$(date +%s)
+  while :; do
+    st=$(curl -fsS "$dash/api/status" 2>/dev/null) || st=""
+    case "$st" in
+      *'"ready":true'*) break ;;
+      *'"state":"failed"'*) fail "a service failed: $st" ;;
+    esac
+    kill -0 "$pid" 2>/dev/null || fail "launcher exited"
+    [ $(( $(date +%s) - start )) -lt 1200 ] || fail "not ready after 20 minutes: $st"
+    sleep 5
+  done
+}
+wait_ready
 echo "ready after $(( $(date +%s) - start ))s"
 
 password=$(echo "$st" | py -c "import json,sys; print(json.load(sys.stdin)['password'])")
@@ -49,6 +52,32 @@ curl -fsS -X POST "$web/api/v1/auth/login/" -H "Content-Type: application/json" 
   -d "{\"username\":\"admin\",\"password\":\"$password\"}" | grep -q '"access"' || fail "admin sign-in failed"
 grep -q "Connected to redis" "$data/logs/worker.log" || fail "Celery worker did not connect to the task queue"
 echo "checks passed"
+
+# Dashboard actions, as the buttons send them.
+action() { body=${2:-'{}'}; curl -sS -X POST -H "X-Care-Anywhere: 1" -H "Content-Type: application/json" "$dash/api/$1" -d "$body"; }
+json_str() { py -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+
+echo "checking backups"
+backups=$data/../care-backups
+mkdir -p "$backups" && backups=$(cd "$backups" && pwd)
+action settings "{\"backup_dir\": $(json_str "$(native "$backups")")}" | grep -q restarting || fail "saving the backup folder failed"
+out=$(action backup)
+echo "$out" | grep -q '"file"' || fail "backup failed: $out"
+zip=$(ls "$backups"/care-anywhere-backup-*.zip | head -1)
+py -m zipfile -l "$zip" | grep -q "database.dump" || fail "backup has no database dump"
+py -m zipfile -l "$zip" | grep -q "secrets.json" || fail "backup has no secrets"
+echo "backup ok: $zip"
+
+echo "checking the network name"
+action settings '{"network_name": "care-anywhere-ci"}' | grep -q '"restarting":true' || fail "saving the network name failed"
+sleep 5
+wait_ready
+echo "$st" | grep -q '"careUrl":"http://care-anywhere-ci.local:27100"' || fail "CARE address doesn't use the network name: $st"
+ip=$(py -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('192.0.2.1', 9)); print(s.getsockname()[0])")
+curl -fsS "http://$ip:27100/" | grep -q 'id="root"' || fail "web app not reachable at the network address $ip"
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://$ip:27104/patient-bucket")
+[ "$code" = 403 ] || fail "file storage answered an unsigned network request with $code"
+echo "network name ok: web app on $ip:27100, unsigned file requests refused"
 
 for chrome in google-chrome chromium "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   "/c/Program Files/Google/Chrome/Application/chrome.exe"; do

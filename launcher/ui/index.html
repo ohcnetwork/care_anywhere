@@ -24,6 +24,7 @@
     --radius: 0.5rem;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; background: var(--gray-50); color: var(--secondary-900);
     font: 400 14px/1.5 "Figtree", system-ui, sans-serif;
@@ -70,10 +71,24 @@
   .state-running, .state-done { background: var(--primary-100); color: var(--primary-800); }
   .state-starting { background: var(--amber-100); color: var(--amber-800); }
   .state-failed { background: var(--red-100); color: var(--red-800); }
-  .state-waiting, .state-stopped { background: var(--gray-100); color: var(--gray-700); }
+  .state-waiting, .state-stopped, .state-off { background: var(--gray-100); color: var(--gray-700); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .state-starting .dot { animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.3; } }
+  .settings { display: grid; gap: 0; }
+  .setting { padding: 18px 24px; border-bottom: 1px solid var(--gray-100); display: grid; gap: 10px; }
+  .setting:last-child { border-bottom: 0; }
+  .setting h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--gray-900); }
+  .setting p { margin: 0; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .field { display: flex; align-items: center; border: 1px solid var(--gray-200); border-radius: var(--radius); background: #fff; overflow: hidden; flex: 1 1 260px; min-width: 0; }
+  .field:focus-within { border-color: var(--primary-500); box-shadow: 0 0 0 3px var(--primary-100); }
+  .field input { border: 0; outline: 0; padding: 8px 12px; font: 14px "Figtree", system-ui, sans-serif; color: var(--gray-900); flex: 1; min-width: 0; background: transparent; }
+  .field .suffix { padding: 8px 12px; background: var(--secondary-50); color: var(--secondary-700); border-left: 1px solid var(--gray-200); font-size: 14px; }
+  .callout { background: var(--primary-50); border: 1px solid var(--primary-200); color: var(--primary-800); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; }
+  .note { font-size: 13px; color: var(--secondary-700); }
+  .note.ok { color: var(--primary-700); }
+  .note.error { color: var(--red-700); }
   footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--secondary-200); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
   @media (max-width: 640px) {
@@ -109,6 +124,36 @@
   </section>
 
   <section class="card">
+    <div class="section-head"><h2>Settings</h2></div>
+    <div class="settings">
+      <div class="setting">
+        <h3>Network name</h3>
+        <p class="muted">Lets phones, tablets and other computers on this network open CARE by name.</p>
+        <div class="callout" id="name-prompt" hidden>Choose a network name, such as <strong>clinic</strong>, so other devices here can reach CARE at <strong>clinic.local</strong>. Until then, CARE works on this computer only.</div>
+        <div class="row">
+          <label class="field"><input id="name" placeholder="clinic" autocomplete="off" spellcheck="false" aria-label="Network name"><span class="suffix">.local</span></label>
+          <button class="button primary" id="name-save" type="button">Save and restart</button>
+          <button class="button outline" id="name-off" type="button" hidden>This computer only</button>
+        </div>
+        <div class="note" id="name-note"></div>
+      </div>
+      <div class="setting">
+        <h3>Daily backup</h3>
+        <p class="muted" id="backup-about">Once a day, CARE's database and uploaded files are saved as one ZIP file in a folder you choose.</p>
+        <div class="row">
+          <label class="field"><input id="backup-dir" placeholder="Choose a folder, for example on a USB drive" autocomplete="off" spellcheck="false" aria-label="Backup folder"></label>
+          <button class="button outline" id="backup-choose" type="button">Choose folder…</button>
+          <button class="button primary" id="backup-save" type="button">Save</button>
+        </div>
+        <div class="row">
+          <button class="button outline small" id="backup-now" type="button">Back up now</button>
+          <span class="note" id="backup-note"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
     <div class="section-head">
       <h2>Services</h2>
       <span class="muted" id="summary"></span>
@@ -123,7 +168,87 @@
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
-  const labels = { running: "Running", done: "Done", starting: "Starting", failed: "Failed", waiting: "Waiting", stopped: "Stopped" };
+  const labels = { running: "Running", done: "Done", starting: "Starting", failed: "Failed", waiting: "Waiting", stopped: "Stopped", off: "Off" };
+  let loaded = false;
+
+  async function post(path, body) {
+    const res = await fetch(path, { method: "POST", headers: { "X-Care-Anywhere": "1", "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  }
+
+  function note(id, text, kind) {
+    $(id).textContent = text;
+    $(id).className = `note${kind ? " " + kind : ""}`;
+  }
+
+  function renderSettings(st) {
+    const cfg = st.settings;
+    if (!loaded) {
+      $("name").value = cfg.network_name || "";
+      $("backup-dir").value = cfg.backup_dir || "";
+      loaded = true;
+    }
+    $("name-prompt").hidden = !!cfg.network_name;
+    $("name-off").hidden = !cfg.network_name;
+    if (cfg.network_name && !$("name-note").dataset.sticky) {
+      note("name-note", `Other devices on this network: ${st.careUrl} · this computer: ${st.localUrl}`, "ok");
+    } else if (!cfg.network_name && !$("name-note").dataset.sticky) {
+      note("name-note", "");
+    }
+    $("backup-about").textContent = `Once a day, CARE's database and uploaded files are saved as one ZIP file in a folder you choose. The last ${st.backupKeepCount} are kept.`;
+    if (!$("backup-note").dataset.sticky) {
+      if (cfg.last_backup_error) note("backup-note", `Last backup failed: ${cfg.last_backup_error}`, "error");
+      else if (cfg.last_backup_file) note("backup-note", `Last backup ${new Date(cfg.last_backup).toLocaleString()}: ${cfg.last_backup_file}`, "ok");
+      else note("backup-note", cfg.backup_dir ? "No backup yet. One runs when CARE is ready." : "Backups are off until you choose a folder.");
+    }
+    $("backup-now").disabled = !cfg.backup_dir || !st.ready;
+  }
+
+  function sticky(id, text, kind) {
+    note(id, text, kind);
+    $(id).dataset.sticky = "1";
+    setTimeout(() => delete $(id).dataset.sticky, 6000);
+  }
+
+  async function saveName(value) {
+    try {
+      const res = await post("/api/settings", { network_name: value });
+      $("name").value = value.replace(/\.local$/i, "").toLowerCase();
+      sticky("name-note", res.restarting ? "Saved. CARE is restarting to apply the new name…" : "Saved.", "ok");
+      refresh();
+    } catch (e) { sticky("name-note", e.message, "error"); }
+  }
+  $("name-save").onclick = () => saveName($("name").value.trim());
+  $("name").onkeydown = (e) => { if (e.key === "Enter") saveName($("name").value.trim()); };
+  $("name-off").onclick = () => { $("name").value = ""; saveName(""); };
+
+  async function saveBackupDir(dir) {
+    try {
+      await post("/api/settings", { backup_dir: dir });
+      sticky("backup-note", dir ? "Saved. Backups run daily while CARE is running." : "Backups are off.", "ok");
+      refresh();
+    } catch (e) { sticky("backup-note", e.message, "error"); }
+  }
+  $("backup-save").onclick = () => saveBackupDir($("backup-dir").value.trim());
+  $("backup-choose").onclick = async () => {
+    try {
+      const { dir } = await post("/api/choose-folder");
+      $("backup-dir").value = dir;
+      saveBackupDir(dir);
+    } catch (e) { sticky("backup-note", e.message, "error"); }
+  };
+  $("backup-now").onclick = async () => {
+    $("backup-now").disabled = true;
+    note("backup-note", "Backing up…");
+    $("backup-note").dataset.sticky = "1";
+    try {
+      const { file } = await post("/api/backup");
+      sticky("backup-note", `Saved ${file}`, "ok");
+    } catch (e) { sticky("backup-note", `Backup failed: ${e.message}`, "error"); }
+    refresh();
+  };
   const openLogs = new Set();
   let password = "";
   let shown = false;
@@ -143,12 +268,13 @@
 
   function render(st) {
     const failed = st.services.find((s) => s.state === "failed");
-    const done = st.services.filter((s) => s.state === "running" || s.state === "done").length;
-    $("headline").textContent = st.stopping ? "CARE has stopped" : failed ? "CARE couldn't start" : st.ready ? "CARE is ready" : "Starting CARE…";
+    const done = st.services.filter((s) => ["running", "done", "off"].includes(s.state)).length;
+    $("headline").textContent = st.stopping ? "CARE has stopped" : st.restarting ? "Restarting CARE…" : failed ? "CARE couldn't start" : st.ready ? "CARE is ready" : "Starting CARE…";
     $("subline").textContent = st.stopping ? "You can close this tab."
       : failed ? `${failed.name} failed. Open its logs below for details.`
       : st.ready ? "Open CARE and sign in with the admin account below."
       : "This takes a few minutes the first time.";
+    renderSettings(st);
     $("open").href = st.careUrl;
     $("open").setAttribute("aria-disabled", String(!st.ready || st.stopping));
     $("url").textContent = st.careUrl;
@@ -172,7 +298,7 @@
       const right = el("div");
       right.style.display = "flex"; right.style.gap = "12px"; right.style.alignItems = "center";
       if (s.port) right.append(el("span", "port", `127.0.0.1:${s.port}`));
-      if (!["redis", "s3", "web"].includes(s.key)) {
+      if (!["redis", "s3", "web", "mdns"].includes(s.key)) {
         const btn = el("button", "button outline small", openLogs.has(s.key) ? "Hide logs" : "Logs");
         btn.type = "button";
         btn.onclick = () => { openLogs.has(s.key) ? openLogs.delete(s.key) : openLogs.add(s.key); refresh(); };
