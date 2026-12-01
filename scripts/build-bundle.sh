@@ -1,0 +1,80 @@
+#!/bin/sh
+# Build the CARE Anywhere bundle for the OS this runs on, into dist/.
+# Needs: git, uv, go, and the frontend from scripts/build-frontend.sh.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+case "$(uname -s)" in
+  Linux*) os=linux pg=linux-amd64 ;;
+  Darwin*) os=macos pg=darwin-arm64v8 ;;
+  MINGW*|MSYS*|CYGWIN*) os=windows pg=windows-amd64 ;;
+  *) echo "unsupported OS: $(uname -s)" >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64) arch=x64 ;;
+  arm64|aarch64) arch=arm64 ;;
+  *) arch=$(uname -m) ;;
+esac
+pg_version=17.5.0
+name=care-anywhere-$os-$arch
+out=$root/dist/$name
+frontend=${FRONTEND_DIST:-$root/build/care_fe/build}
+host_py() { uv run --no-project --python 3.13 python "$@"; }
+
+[ -f "$frontend/index.html" ] || { echo "frontend build missing at $frontend (run scripts/build-frontend.sh)" >&2; exit 1; }
+rm -rf "$out" && mkdir -p "$out/app"
+
+echo "== core"
+./scripts/prepare-core.sh
+cp -R build/core "$out/app/core"
+# Compiled translations: core ships only .po files. Babel avoids needing GNU gettext.
+uv run --no-project --python 3.13 --with babel pybabel compile -d "$out/app/core/locale" -D django
+
+echo "== python"
+uv python install 3.13 --install-dir build/pythons
+py_dir=$(ls -d build/pythons/cpython-3.13*/ | head -1)
+cp -R "$py_dir" "$out/python"
+if [ "$os" = windows ]; then py=$out/python/python.exe; else py=$out/python/bin/python3; fi
+uv pip install --python "$py" --target "$out/app/site-packages" -r build/requirements.txt waitress \
+  --find-links https://github.com/ohcnetwork/python-magic-bin/releases/expanded_assets/v0.1 \
+  "care_fullbleed_pdf @ git+https://github.com/egovhealthcare/care_fullbleed_pdf.git@64d0edb"
+rm -rf "$out/app/site-packages/bin"
+
+echo "== static files"
+# Base settings: deployment settings would write a signing key into the bundle.
+# ":" also on Windows: Git Bash converts POSIX path lists for native programs.
+(cd "$out/app/core" && PYTHONPATH="$out/app/core:$out/app/site-packages" \
+  DJANGO_SETTINGS_MODULE=config.settings.base DJANGO_SECRET_KEY=build DATABASE_URL=postgres://u:p@localhost/care \
+  "$py" manage.py collectstatic --noinput -v 0)
+"$py" -m compileall -q -j 0 "$out/app" >/dev/null || true
+
+echo "== postgres $pg_version ($pg)"
+jar=build/postgres-$pg-$pg_version.jar
+[ -f "$jar" ] || curl -fsSL -o "$jar" \
+  "https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-$pg/$pg_version/embedded-postgres-binaries-$pg-$pg_version.jar"
+rm -rf build/pg && mkdir -p build/pg "$out/postgres"
+host_py -m zipfile -e "$jar" build/pg
+host_py -c "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='tar')" build/pg/postgres-*.txz "$out/postgres"
+
+echo "== frontend"
+cp -R "$frontend" "$out/app/web"
+
+echo "== launcher"
+if [ "$os" = windows ]; then launcher=care-anywhere.exe; else launcher=care-anywhere; fi
+(cd launcher && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$out/$launcher" .)
+cp LICENSE "$out/"
+if [ "$os" = macos ]; then
+  printf '#!/bin/sh\ncd "$(dirname "$0")" && exec ./care-anywhere\n' > "$out/Start CARE Anywhere.command"
+  chmod +x "$out/Start CARE Anywhere.command"
+fi
+
+echo "== archive"
+cd "$root/dist"
+if [ "$os" = windows ]; then
+  rm -f "$name.zip" && host_py -m zipfile -c "$name.zip" "$name"
+  echo "built dist/$name.zip"
+else
+  tar -czf "$name.tar.gz" "$name"
+  echo "built dist/$name.tar.gz"
+fi

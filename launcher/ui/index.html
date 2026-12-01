@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CARE Anywhere</title>
+<link rel="icon" href="care_logo.svg">
+<style>
+  @font-face {
+    font-family: "Figtree";
+    src: url("figtree.woff2") format("woff2");
+    font-weight: 300 900;
+    font-display: swap;
+  }
+  /* CARE palette (care_fe tailwind.config.js) */
+  :root {
+    --primary-50: #ecfdf5; --primary-100: #def7ec; --primary-200: #bcf0da;
+    --primary-500: #0d9f6e; --primary-600: #057a55; --primary-700: #046c4e; --primary-800: #03543f;
+    --secondary-50: #f9fafb; --secondary-200: #f7f5fa; --secondary-300: #f1edf7;
+    --secondary-400: #dfdae8; --secondary-600: #9187a1; --secondary-700: #7d728f; --secondary-900: #453c52;
+    --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-500: #6b7280; --gray-700: #374151; --gray-900: #111827;
+    --amber-50: #fffbeb; --amber-100: #fef3c7; --amber-500: #f59e0b; --amber-800: #92400e;
+    --red-50: #fef2f2; --red-100: #fee2e2; --red-500: #ef4444; --red-700: #b91c1c; --red-800: #991b1b;
+    --radius: 0.5rem;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--gray-50); color: var(--secondary-900);
+    font: 400 14px/1.5 "Figtree", system-ui, sans-serif;
+  }
+  header {
+    background: #fff; border-bottom: 1px solid var(--gray-200);
+    padding: 12px 24px; display: flex; align-items: center; gap: 12px;
+  }
+  header img { height: 32px; }
+  header .product { font-weight: 600; font-size: 16px; color: var(--gray-900); padding-left: 12px; border-left: 1px solid var(--gray-200); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.experiment { background: var(--amber-100); color: var(--amber-800); margin-left: auto; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+  .card { background: #fff; border: 1px solid var(--gray-200); border-radius: var(--radius); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+  .hero { padding: 24px; display: flex; gap: 24px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  h1 { font-size: 22px; font-weight: 700; color: var(--gray-900); margin: 0 0 4px; }
+  h2 { font-size: 16px; font-weight: 700; color: var(--gray-900); margin: 0; }
+  .muted { color: var(--secondary-700); }
+  .button {
+    display: inline-flex; align-items: center; gap: 8px; border-radius: var(--radius);
+    padding: 9px 16px; font: 600 14px "Figtree", system-ui, sans-serif; cursor: pointer;
+    border: 1px solid transparent; text-decoration: none; white-space: nowrap;
+  }
+  .button.primary { background: var(--primary-700); color: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
+  .button.primary:hover { background: var(--primary-800); }
+  .button.primary[aria-disabled="true"] { background: var(--secondary-400); pointer-events: none; }
+  .button.outline { background: #fff; color: var(--gray-900); border-color: var(--gray-200); }
+  .button.outline:hover { background: var(--gray-100); }
+  .button.danger { background: #fff; color: var(--red-700); border-color: var(--red-100); }
+  .button.danger:hover { background: var(--red-50); }
+  .button.small { padding: 4px 10px; font-size: 12px; }
+  .creds { display: flex; gap: 24px; padding: 14px 24px; border-top: 1px solid var(--gray-200); background: var(--secondary-50); flex-wrap: wrap; align-items: center; border-radius: 0 0 var(--radius) var(--radius); }
+  .creds dt { font-size: 12px; color: var(--secondary-700); }
+  .creds dd { margin: 0; font-weight: 600; color: var(--gray-900); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .section-head { padding: 16px 24px; border-bottom: 1px solid var(--gray-200); display: flex; align-items: center; justify-content: space-between; }
+  .service { padding: 14px 24px; border-bottom: 1px solid var(--gray-100); display: grid; grid-template-columns: 120px 1fr auto; gap: 4px 16px; align-items: center; }
+  .service:last-child { border-bottom: 0; }
+  .service .name { font-weight: 600; color: var(--gray-900); }
+  .service .meta { font-size: 13px; }
+  .service .port { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--secondary-700); }
+  .service .detail { grid-column: 2 / 4; font-size: 13px; color: var(--secondary-700); }
+  .service .detail.error { color: var(--red-700); }
+  .service pre { grid-column: 1 / 4; margin: 8px 0 0; padding: 12px; background: var(--gray-900); color: #e5e7eb; border-radius: var(--radius); max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .state-running, .state-done { background: var(--primary-100); color: var(--primary-800); }
+  .state-starting { background: var(--amber-100); color: var(--amber-800); }
+  .state-failed { background: var(--red-100); color: var(--red-800); }
+  .state-waiting, .state-stopped { background: var(--gray-100); color: var(--gray-700); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .state-starting .dot { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--secondary-200); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+  @media (max-width: 640px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .service { grid-template-columns: 1fr auto; }
+    .service .state-cell { grid-column: 1; }
+    .service .detail, .service pre { grid-column: 1 / 3; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <img src="care_logo.svg" alt="CARE">
+  <span class="product">Anywhere</span>
+  <span class="pill experiment" title="Not for real patient data or clinical use">Experiment</span>
+</header>
+<main>
+  <section class="card">
+    <div class="hero">
+      <div>
+        <h1 id="headline">Starting CARE…</h1>
+        <div class="muted" id="subline">This takes a few minutes the first time.</div>
+      </div>
+      <a class="button primary" id="open" aria-disabled="true" target="_blank" rel="noopener">Open CARE</a>
+    </div>
+    <dl class="creds">
+      <div><dt>CARE address</dt><dd id="url">…</dd></div>
+      <div><dt>Username</dt><dd id="user">…</dd></div>
+      <div><dt>Password</dt><dd id="pass">••••••••••••</dd></div>
+      <button class="button outline small" id="reveal" type="button">Show password</button>
+      <button class="button outline small" id="copy" type="button">Copy password</button>
+    </dl>
+  </section>
+
+  <section class="card">
+    <div class="section-head">
+      <h2>Services</h2>
+      <span class="muted" id="summary"></span>
+    </div>
+    <div id="services"></div>
+  </section>
+
+  <footer>
+    <span class="muted">Data folder: <code id="data">…</code></span>
+    <button class="button danger" id="stop" type="button">Stop CARE</button>
+  </footer>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const labels = { running: "Running", done: "Done", starting: "Starting", failed: "Failed", waiting: "Waiting", stopped: "Stopped" };
+  const openLogs = new Set();
+  let password = "";
+  let shown = false;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  async function showLogs(key, pre) {
+    const res = await fetch(`/api/logs/${key}`);
+    pre.textContent = (await res.text()) || "No log output yet.";
+    pre.scrollTop = pre.scrollHeight;
+  }
+
+  function render(st) {
+    const failed = st.services.find((s) => s.state === "failed");
+    const done = st.services.filter((s) => s.state === "running" || s.state === "done").length;
+    $("headline").textContent = st.stopping ? "CARE has stopped" : failed ? "CARE couldn't start" : st.ready ? "CARE is ready" : "Starting CARE…";
+    $("subline").textContent = st.stopping ? "You can close this tab."
+      : failed ? `${failed.name} failed. Open its logs below for details.`
+      : st.ready ? "Open CARE and sign in with the admin account below."
+      : "This takes a few minutes the first time.";
+    $("open").href = st.careUrl;
+    $("open").setAttribute("aria-disabled", String(!st.ready || st.stopping));
+    $("url").textContent = st.careUrl;
+    $("user").textContent = st.username;
+    password = st.password;
+    $("pass").textContent = shown ? password : "••••••••••••";
+    $("data").textContent = st.dataDir;
+    $("summary").textContent = `${done} of ${st.services.length} ready`;
+    $("stop").disabled = st.stopping;
+
+    const list = $("services");
+    list.replaceChildren();
+    for (const s of st.services) {
+      const row = el("div", "service");
+      const stateCell = el("div", "state-cell");
+      const pill = el("span", `pill state-${s.state}`);
+      pill.append(el("span", "dot"), el("span", "", labels[s.state] || s.state));
+      stateCell.append(pill);
+      const info = el("div");
+      info.append(el("div", "name", s.name), el("div", "meta muted", s.about));
+      const right = el("div");
+      right.style.display = "flex"; right.style.gap = "12px"; right.style.alignItems = "center";
+      if (s.port) right.append(el("span", "port", `127.0.0.1:${s.port}`));
+      if (!["redis", "s3", "web"].includes(s.key)) {
+        const btn = el("button", "button outline small", openLogs.has(s.key) ? "Hide logs" : "Logs");
+        btn.type = "button";
+        btn.onclick = () => { openLogs.has(s.key) ? openLogs.delete(s.key) : openLogs.add(s.key); refresh(); };
+        right.append(btn);
+      }
+      row.append(stateCell, info, right);
+      if (s.detail) row.append(el("div", `detail${s.state === "failed" ? " error" : ""}`, s.detail));
+      if (openLogs.has(s.key)) {
+        const pre = el("pre");
+        row.append(pre);
+        showLogs(s.key, pre);
+      }
+      list.append(row);
+    }
+  }
+
+  async function refresh() {
+    try {
+      render(await (await fetch("/api/status")).json());
+    } catch {
+      $("headline").textContent = "CARE has stopped";
+      $("subline").textContent = "The launcher isn't running. You can close this tab.";
+      $("open").setAttribute("aria-disabled", "true");
+    }
+  }
+
+  $("reveal").onclick = () => { shown = !shown; $("reveal").textContent = shown ? "Hide password" : "Show password"; $("pass").textContent = shown ? password : "••••••••••••"; };
+  $("copy").onclick = async () => { await navigator.clipboard.writeText(password); $("copy").textContent = "Copied"; setTimeout(() => ($("copy").textContent = "Copy password"), 1500); };
+  $("stop").onclick = async () => {
+    if (!confirm("Stop CARE? Anyone using it will be disconnected.")) return;
+    await fetch("/api/stop", { method: "POST", headers: { "X-Care-Anywhere": "1" } });
+    refresh();
+  };
+  refresh();
+  setInterval(refresh, 2000);
+</script>
+</body>
+</html>
