@@ -34,7 +34,7 @@ jobs:
           ref: ${{ steps.core.outputs.rev }}
           path: core-src
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Prepare patched core
         run: ./scripts/prepare-core.sh
