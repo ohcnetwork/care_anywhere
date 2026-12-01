@@ -16,17 +16,18 @@ import (
 )
 
 func main() {
-	root := flag.String("root", exeDir(), "bundle folder (holds python/, postgres/ and app/)")
+	root := flag.String("root", defaultRoot(), "bundle folder (holds python/, postgres/ and app/)")
 	data := flag.String("data", defaultDataDir(), "data folder (database, files, logs, keys)")
 	port := flag.Int("port", 47100, "CARE's web port; the dashboard uses port-1 and services port+1 to port+4")
-	noBrowser := flag.Bool("no-browser", false, "don't open the dashboard in a browser")
+	headless := flag.Bool("headless", false, "no window: serve the dashboard at http://127.0.0.1:<port-1> only")
 	flag.Parse()
 
 	if err := os.MkdirAll(filepath.Join(*data, "logs"), 0o700); err != nil {
 		log.Fatal(err)
 	}
 	if f, err := os.OpenFile(filepath.Join(*data, "logs", "launcher.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-		log.SetOutput(io.MultiWriter(os.Stderr, f))
+		// File first: a windowed Windows program has no usable stderr.
+		log.SetOutput(io.MultiWriter(f, os.Stderr))
 	}
 
 	l, err := newLauncher(*root, *data, *port)
@@ -35,23 +36,39 @@ func main() {
 	}
 	dashboard, err := l.serveDashboard()
 	if err != nil {
-		log.Fatalf("dashboard: %v (is CARE Anywhere already running?)", err)
+		// Most likely CARE Anywhere is already running: show its dashboard instead.
+		log.Printf("dashboard: %v", err)
+		openBrowser(fmt.Sprintf("http://127.0.0.1:%d", *port-1))
+		os.Exit(1)
 	}
 	log.Printf("CARE Anywhere dashboard: %s", dashboard)
 	log.Printf("data folder: %s", *data)
-	if !*noBrowser {
-		openBrowser(dashboard)
-	}
 
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	go l.startAll()
-	select {
-	case <-signals:
-	case <-l.quit:
+	if *headless {
+		select {
+		case <-signals:
+		case <-l.quit:
+		}
+	} else {
+		// Blocks until the window is closed, the dashboard's Stop button is used, or a signal arrives.
+		runWindow(dashboard, l.quit, signals)
 	}
 	log.Print("stopping CARE Anywhere")
 	l.stopAll()
+}
+
+// defaultRoot is the folder next to the launcher, or Contents/Resources inside a macOS app.
+func defaultRoot() string {
+	dir := exeDir()
+	if res := filepath.Join(dir, "..", "Resources"); filepath.Base(dir) == "MacOS" {
+		if _, err := os.Stat(filepath.Join(res, "app")); err == nil {
+			return filepath.Clean(res)
+		}
+	}
+	return dir
 }
 
 func exeDir() string {

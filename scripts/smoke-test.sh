@@ -1,19 +1,22 @@
 #!/bin/sh
 # Start a built bundle with a fresh data folder, check CARE works end to end, take screenshots
 # of the dashboard and CARE's sign-in page, then stop it.
-# Usage: scripts/smoke-test.sh dist/care-anywhere-<os>-<arch> [screenshot-dir]
+# Usage: scripts/smoke-test.sh dist/care-anywhere-<os>-<arch> [screenshot-dir] [data-dir]
 set -u
 bundle=$(cd "$1" && pwd)
 shots=${2:-$bundle/../screenshots}
 mkdir -p "$shots" && shots=$(cd "$shots" && pwd)
-data=$(mktemp -d)
+data=${3:-$(mktemp -d)}
+mkdir -p "$data" && data=$(cd "$data" && pwd)
 dash=http://127.0.0.1:47099
 web=http://127.0.0.1:47100
 py() { uv run --no-project --python 3.13 python "$@"; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 
-if [ -x "$bundle/care-anywhere.exe" ]; then exe=$bundle/care-anywhere.exe; else exe=$bundle/care-anywhere; fi
-"$exe" -no-browser -data "$(native "$data")" > "$data/launcher.out" 2>&1 &
+for exe in "$bundle/care-anywhere.exe" "$bundle/CARE Anywhere.app/Contents/MacOS/care-anywhere" "$bundle/care-anywhere"; do
+  [ -x "$exe" ] && break
+done
+"$exe" -headless -data "$(native "$data")" > "$data/launcher.out" 2>&1 &
 pid=$!
 
 fail() {

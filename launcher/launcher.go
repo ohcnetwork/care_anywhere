@@ -159,6 +159,7 @@ func (l *launcher) loadSecrets() error {
 	cmd := exec.Command(l.python, "-c",
 		"from care.utils.jwks.generate_jwk import generate_encoded_jwks; print(generate_encoded_jwks())")
 	cmd.Env = append(os.Environ(), "PYTHONPATH="+l.pythonPath())
+	hideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("generating signing keys: %w", err)
@@ -277,6 +278,7 @@ func (l *launcher) startProcess(s *service, name string, args ...string) error {
 	cmd.Dir = l.core
 	cmd.Env = l.env
 	cmd.Stdout, cmd.Stderr = f, f
+	hideConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		f.Close()
 		return err
@@ -305,6 +307,7 @@ func (l *launcher) runStep(s *service, extraEnv []string, name string, args ...s
 	cmd.Dir = l.core
 	cmd.Env = append(l.env, extraEnv...)
 	cmd.Stdout, cmd.Stderr = f, f
+	hideConsole(cmd)
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("%s %s: %w (see logs)", filepath.Base(name), strings.Join(args, " "), err)
 	}
@@ -390,7 +393,9 @@ func (l *launcher) startPostgres(s *service) error {
 		_ = l.runStep(s, nil, pgCtl, "stop", "-D", dir, "-m", "fast", "-w")
 	}
 	// A database left running by an earlier launcher that didn't stop cleanly is reused.
-	if exec.Command(pgCtl, "status", "-D", dir).Run() != nil {
+	status := exec.Command(pgCtl, "status", "-D", dir)
+	hideConsole(status)
+	if status.Run() != nil {
 		if err := l.runStep(s, nil, pgCtl, "start", "-w", "-t", "120", "-D", dir,
 			"-l", l.logPath("postgres-server"), "-o", fmt.Sprintf("-p %d", s.Port)); err != nil {
 			return err

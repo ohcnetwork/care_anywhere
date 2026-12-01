@@ -200,9 +200,28 @@
   }
 
   $("reveal").onclick = () => { shown = !shown; $("reveal").textContent = shown ? "Hide password" : "Show password"; $("pass").textContent = shown ? password : "••••••••••••"; };
-  $("copy").onclick = async () => { await navigator.clipboard.writeText(password); $("copy").textContent = "Copied"; setTimeout(() => ($("copy").textContent = "Copy password"), 1500); };
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(password); $("copy").textContent = "Copied"; }
+    catch { shown = true; $("pass").textContent = password; $("copy").textContent = "Select and copy"; }
+    setTimeout(() => ($("copy").textContent = "Copy password"), 2000);
+  };
+  // In the desktop window, open CARE in the user's browser rather than inside the launcher.
+  $("open").onclick = (e) => {
+    if (window.openExternal && $("open").getAttribute("aria-disabled") !== "true") {
+      e.preventDefault();
+      window.openExternal($("open").href);
+    }
+  };
+  // Native web views don't reliably show confirm(), so the button asks twice instead.
+  let confirmStop = false;
   $("stop").onclick = async () => {
-    if (!confirm("Stop CARE? Anyone using it will be disconnected.")) return;
+    if (!confirmStop) {
+      confirmStop = true;
+      $("stop").textContent = "Click again to stop CARE";
+      setTimeout(() => { confirmStop = false; $("stop").textContent = "Stop CARE"; }, 4000);
+      return;
+    }
+    $("stop").textContent = "Stopping…";
     await fetch("/api/stop", { method: "POST", headers: { "X-Care-Anywhere": "1" } });
     refresh();
   };

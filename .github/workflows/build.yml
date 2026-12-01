@@ -76,11 +76,20 @@ jobs:
           name: frontend
           path: build/frontend
 
+      - name: Install WebKitGTK for the launcher window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev xvfb imagemagick
+
       - name: Build bundle
         run: ./scripts/build-bundle.sh
 
       - name: Start the bundle and check CARE works
-        run: ./scripts/smoke-test.sh "$(ls -d dist/care-anywhere-*/ | head -1)" dist/screenshots
+        run: ./scripts/smoke-test.sh "$(ls -d dist/care-anywhere-*/ | head -1)" dist/screenshots "$PWD/build/care-data"
+
+      - name: Screenshot the launcher window
+        continue-on-error: true
+        timeout-minutes: 15
+        run: ./scripts/window-screenshot.sh "$(ls -d dist/care-anywhere-*/ | head -1)" "$PWD/build/care-data" "$PWD/dist/screenshots/window.png"
 
       - name: Name the screenshots by OS
         if: always()
