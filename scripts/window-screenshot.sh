@@ -6,7 +6,7 @@ set -u
 bundle=$(cd "$1" && pwd)
 data=$2
 out=$3
-dash=http://127.0.0.1:47099
+dash=http://127.0.0.1:27099
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 
 for exe in "$bundle/care-anywhere.exe" "$bundle/CARE Anywhere.app/Contents/MacOS/care-anywhere" "$bundle/care-anywhere"; do

@@ -15,32 +15,32 @@ The user starts the launcher, a desktop app (`CARE Anywhere.app` on macOS, `care
 on Windows, `care-anywhere` on Linux). Its window shows the status dashboard while it starts
 CARE's services; **Open CARE** opens CARE in the user's browser. Closing the window stops CARE.
 Everything listens only on `127.0.0.1`. With `-headless` there is no window, and the dashboard
-is at `http://127.0.0.1:47099`.
+is at `http://127.0.0.1:27099`.
 
 ```mermaid
 flowchart LR
-    browser[Browser] -->|:47100| web[CARE web app<br/>in the launcher]
+    browser[Browser] -->|:27100| web[CARE web app<br/>in the launcher]
     web -->|/api, /admin, /health| api[CARE API<br/>Django + Waitress]
-    browser -->|presigned uploads :47104| s3[File storage<br/>in the launcher]
-    api --> pg[(Postgres :47102)]
-    api --> redis[(Cache + task queue<br/>in the launcher :47103)]
+    browser -->|presigned uploads :27104| s3[File storage<br/>in the launcher]
+    api --> pg[(Postgres :27102)]
+    api --> redis[(Cache + task queue<br/>in the launcher :27103)]
     api --> s3
     worker[Celery worker] --> redis
     beat[Celery beat] --> redis
     worker --> pg
-    dash[Dashboard :47099] -.-> launcher[Launcher]
+    dash[Dashboard :27099] -.-> launcher[Launcher]
     launcher -. starts and stops .-> pg & api & worker & beat
 ```
 
 | Part | What it is | Runs as |
 | --- | --- | --- |
 | Launcher | Go program (`launcher/`), one binary per OS; its window uses the OS's web view ([webview_go](https://github.com/webview/webview_go): WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) | The program the user starts |
-| Dashboard | Status of every service, logs, sign-in details, Stop button; CARE's palette, font and logo | Inside the launcher, port 47099, shown in its window |
-| CARE web app | `care_fe` built once into static files; the launcher serves them and forwards `/api`, `/admin`, `/staticfiles` and `/health` to Django, so the browser sees one address | Inside the launcher, port 47100 |
-| Cache and task queue | Redis-compatible server ([miniredis](https://github.com/alicebob/miniredis)) | Inside the launcher, port 47103 |
-| File storage | S3-compatible server ([gofakes3](https://github.com/johannesboyne/gofakes3)), files kept in the data folder | Inside the launcher, port 47104 |
-| Database | PostgreSQL 17.5 ([zonky](https://github.com/zonkyio/embedded-postgres-binaries) portable binaries) | Separate process, port 47102 |
-| CARE API | Core at `patches/core/REVISION` plus `patches/core/`, served by Waitress | Python process, port 47101 |
+| Dashboard | Status of every service, logs, sign-in details, Stop button; CARE's palette, font and logo | Inside the launcher, port 27099, shown in its window |
+| CARE web app | `care_fe` built once into static files; the launcher serves them and forwards `/api`, `/admin`, `/staticfiles` and `/health` to Django, so the browser sees one address | Inside the launcher, port 27100 |
+| Cache and task queue | Redis-compatible server ([miniredis](https://github.com/alicebob/miniredis)) | Inside the launcher, port 27103 |
+| File storage | S3-compatible server ([gofakes3](https://github.com/johannesboyne/gofakes3)), files kept in the data folder | Inside the launcher, port 27104 |
+| Database | PostgreSQL 17.5 ([zonky](https://github.com/zonkyio/embedded-postgres-binaries) portable binaries) | Separate process, port 27102 |
+| CARE API | Core at `patches/core/REVISION` plus `patches/core/`, served by Waitress | Python process, port 27101 |
 | Background tasks | Celery worker, `--pool=solo` | Python process |
 | Scheduled tasks | Celery beat | Python process |
 | Python | `python-build-standalone` 3.13 via `uv`, with dependencies in `app/site-packages` | Used by the three Python processes |
@@ -61,7 +61,7 @@ The launcher passes settings to core as environment variables, so no core files 
 | `BUCKET_*`, `FILE_UPLOAD_BUCKET`, `FACILITY_S3_BUCKET` | The launcher's S3-compatible server |
 | `DJANGO_SECRET_KEY`, `JWKS_BASE64` | Generated on first run, kept in `secrets.json` in the data folder |
 | `ADDITIONAL_PLUGS` | `care_fullbleed_pdf` |
-| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:47100`, `http://localhost:47100` |
+| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:27100`, `http://localhost:27100` |
 
 The web app gets its API address at runtime: the launcher serves `/runtime-env.js` (care_fe's
 runtime-configuration hook) pointing at the address the page was loaded from.

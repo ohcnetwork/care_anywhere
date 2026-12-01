@@ -18,7 +18,8 @@ import (
 func main() {
 	root := flag.String("root", defaultRoot(), "bundle folder (holds python/, postgres/ and app/)")
 	data := flag.String("data", defaultDataDir(), "data folder (database, files, logs, keys)")
-	port := flag.Int("port", 47100, "CARE's web port; the dashboard uses port-1 and services port+1 to port+4")
+	// Below 32768: Linux hands out 32768-60999 for outgoing connections, which can take a port.
+	port := flag.Int("port", 27100, "CARE's web port; the dashboard uses port-1 and services port+1 to port+4")
 	headless := flag.Bool("headless", false, "no window: serve the dashboard at http://127.0.0.1:<port-1> only")
 	flag.Parse()
 

@@ -8,8 +8,8 @@ shots=${2:-$bundle/../screenshots}
 mkdir -p "$shots" && shots=$(cd "$shots" && pwd)
 data=${3:-$(mktemp -d)}
 mkdir -p "$data" && data=$(cd "$data" && pwd)
-dash=http://127.0.0.1:47099
-web=http://127.0.0.1:47100
+dash=http://127.0.0.1:27099
+web=http://127.0.0.1:27100
 py() { uv run --no-project --python 3.13 python "$@"; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 

@@ -66,12 +66,12 @@ Each is about 190 MB to download and 540 MB unpacked.
      ```
 
    - **Linux:** run `./care-anywhere`. Without a desktop, run `./care-anywhere -headless`
-     and open the dashboard at `http://127.0.0.1:47099`.
+     and open the dashboard at `http://127.0.0.1:27099`.
 3. The first start takes 2–3 minutes while the database is created. When the window says
    **CARE is ready**, choose **Open CARE** and sign in as `admin` with the password shown.
 4. Closing the window, or **Stop CARE**, stops everything.
 
-CARE Anywhere uses ports 47099–47104 on `127.0.0.1` only, so CARE is reachable from this
+CARE Anywhere uses ports 27099–27104 on `127.0.0.1` only, so CARE is reachable from this
 computer only. Data is kept per user, outside the app folder:
 
 | Linux | macOS | Windows |
