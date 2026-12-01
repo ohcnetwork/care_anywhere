@@ -13,9 +13,12 @@ Status markers below:
 
 The user starts the launcher, a desktop app (`CARE Anywhere.app` on macOS, `care-anywhere.exe`
 on Windows, `care-anywhere` on Linux). Its window shows the status dashboard while it starts
-CARE's services; **Open CARE** opens CARE in the user's browser. Closing the window stops CARE.
-Everything listens only on `127.0.0.1`. With `-headless` there is no window, and the dashboard
-is at `http://127.0.0.1:27099`.
+CARE's services; **Open CARE** opens CARE in the user's browser. The window can be minimized
+like any other; CARE keeps running. Closing it, or **Stop CARE**, stops CARE. With `-headless`
+there is no window, and the dashboard is at `http://127.0.0.1:27099`.
+
+By default everything listens only on `127.0.0.1`. When the user sets a **network name** (see
+below), the web app and file storage also listen on the local network.
 
 ```mermaid
 flowchart LR
@@ -39,11 +42,13 @@ flowchart LR
 | CARE web app | `care_fe` built once into static files; the launcher serves them and forwards `/api`, `/admin`, `/staticfiles` and `/health` to Django, so the browser sees one address | Inside the launcher, port 27100 |
 | Cache and task queue | Redis-compatible server ([miniredis](https://github.com/alicebob/miniredis)) | Inside the launcher, port 27103 |
 | File storage | S3-compatible server ([gofakes3](https://github.com/johannesboyne/gofakes3)), files kept in the data folder | Inside the launcher, port 27104 |
-| Database | PostgreSQL 17.5 ([zonky](https://github.com/zonkyio/embedded-postgres-binaries) portable binaries) | Separate process, port 27102 |
+| Database | PostgreSQL 17.5: [theseus-rs](https://github.com/theseus-rs/postgresql-binaries) builds on macOS and Windows; on Linux the server from [zonky](https://github.com/zonkyio/embedded-postgres-binaries) (self-contained) plus theseus' `pg_dump`/`pg_restore` | Separate process, port 27102 |
 | CARE API | Core at `patches/core/REVISION` plus `patches/core/`, served by Waitress | Python process, port 27101 |
 | Background tasks | Celery worker, `--pool=solo` | Python process |
 | Scheduled tasks | Celery beat | Python process |
-| Python | `python-build-standalone` 3.13 via `uv`, with dependencies in `app/site-packages` | Used by the three Python processes |
+| Python | `python-build-standalone` 3.13 via `uv`, with dependencies in `app/site-packages`, precompiled at build time | Used by the three Python processes |
+| Network name | mDNS responder ([pion/mdns](https://github.com/pion/mdns)) for `<name>.local` | Inside the launcher, when set |
+| Backups | `pg_dump` plus uploaded files and keys, zipped daily | Inside the launcher |
 | PDF engine | `care_fullbleed_pdf` plugin instead of WeasyPrint | Inside the CARE API and worker |
 
 Running the cache, task queue, file storage and web server inside the launcher means only
@@ -61,7 +66,9 @@ The launcher passes settings to core as environment variables, so no core files 
 | `BUCKET_*`, `FILE_UPLOAD_BUCKET`, `FACILITY_S3_BUCKET` | The launcher's S3-compatible server |
 | `DJANGO_SECRET_KEY`, `JWKS_BASE64` | Generated on first run, kept in `secrets.json` in the data folder |
 | `ADDITIONAL_PLUGS` | `care_fullbleed_pdf` |
-| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:27100`, `http://localhost:27100` |
+| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:27100`, `http://localhost:27100`, and `http://<name>.local:27100` when a network name is set |
+| `BUCKET_EXTERNAL_ENDPOINT` | `http://<name>.local:27104` when a network name is set, so other devices can use upload and download links |
+| `PYTHONDONTWRITEBYTECODE` | `1`: nothing is written inside the app at runtime (it would break the macOS signature) |
 
 The web app gets its API address at runtime: the launcher serves `/runtime-env.js` (care_fe's
 runtime-configuration hook) pointing at the address the page was loaded from.
@@ -86,20 +93,55 @@ Data folder:
 | --- | --- | --- |
 | `~/.local/share/care-anywhere` | `~/Library/Application Support/CARE Anywhere` | `%LOCALAPPDATA%\CARE Anywhere` |
 
-It holds `postgres/`, `files/`, `logs/`, `secrets.json` and the beat schedule. It lives outside
-the app folder, so a new version doesn't touch the data.
+It holds `postgres/`, `files/`, `logs/`, `secrets.json`, `settings.json` and the beat schedule.
+It lives outside the app folder, so a new version doesn't touch the data.
+
+## Network name and mDNS
+
+The dashboard asks for a network name, such as `clinic`, until one is set. Saving it restarts
+CARE so that:
+
+- the launcher answers mDNS lookups for `clinic.local` with this computer's address, so phones,
+  tablets and other computers on the same network can open `http://clinic.local:27100`;
+- the web app (port 27100) and file storage (port 27104) listen on every network interface;
+- the dashboard, database, API, cache and task queue stay on `127.0.0.1`.
+
+File storage serves other devices only for requests with a valid, unexpired AWS Signature V4
+presigned URL, which is what CARE's API hands to browsers for uploads and downloads. Programs
+on this computer are trusted, as they can read the data folder anyway. **This computer only**
+turns the network name off again.
+
+Not handled: Windows may ask once to allow the launcher through its firewall; networks that
+block multicast (some guest Wi-Fi) won't resolve `.local` names; there's no HTTPS.
+
+## Backups
+
+The user picks a backup folder (the OS's folder picker, or a typed path), for example on a USB
+drive. Once a day while CARE is running, and on **Back up now**, the launcher writes one ZIP:
+
+| In the ZIP | What |
+| --- | --- |
+| `database.dump` | `pg_dump -Fc` of CARE's database, taken while CARE runs |
+| `files/` | Uploaded files |
+| `secrets.json` | Keys and passwords of this install, needed to restore |
+| `README.txt` | Restore steps with the bundled `pg_restore` |
+
+Backups are named `care-anywhere-backup-<date>-<time>.zip`; the newest 14 are kept. The ZIP
+holds patient data and keys, so the backup folder must be kept safe. Restoring is manual for now
+(steps in `README.txt`).
 
 ## Per-OS differences
 
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Download | `.tar.gz` | `.tar.gz` | `.zip` |
+| Download | `.tar.gz` | `.dmg` with `CARE Anywhere.app` | `.zip` |
 | Start | `./care-anywhere` | `CARE Anywhere.app` | `care-anywhere.exe` (windowed; child processes get no console windows) |
 | Window needs | WebKitGTK 4.1 | Built in | WebView2 runtime (built into Windows 11 and most Windows 10) |
 | Postgres binaries | zonky `linux-amd64` | zonky `darwin-arm64v8` | zonky `windows-amd64` |
 | `python-magic` | Core's wheel, includes `libmagic` | Core's wheel, includes `libmagic` | `python-magic-bin` 0.4.14 from PyPI, includes `libmagic.dll` |
 | Stopping child processes | Interrupt signal, then kill after 15 s | Same | Kill (Windows has no interrupt signal for child processes); Postgres stops via `pg_ctl stop` everywhere |
-| First-launch warning | None | Gatekeeper blocks unsigned binaries | SmartScreen warns about unsigned programs |
+| Folder picker | `zenity` or `kdialog` if installed, else type the path | Finder (`osascript`) | Windows folder dialog (PowerShell) |
+| First-launch warning | None | Signed ad hoc, not notarized: blocked until **Open Anyway** or `xattr -dr com.apple.quarantine` | SmartScreen warns about unsigned programs |
 
 Each OS's bundle is built on that OS by GitHub Actions, so nothing is cross-compiled.
 
@@ -116,29 +158,34 @@ Each OS's bundle is built on that OS by GitHub Actions, so nothing is cross-comp
 - **Cache and queue are in memory (open).** The launcher's Redis-compatible server keeps nothing
   on disk: tasks still queued when CARE stops are lost, and the cache starts empty. Bundling
   Valkey or Redis would fix this at the cost of another binary per OS.
-- **File storage doesn't check signatures (open).** The S3-compatible server accepts any
-  request. It listens only on `127.0.0.1`, but any program on the machine can read the files,
-  as it can read the data folder.
-- **Unsigned (open).** macOS Gatekeeper and Windows SmartScreen warn about or block the
-  binaries until they are signed (Apple Developer Program $99 a year; Microsoft Trusted
-  Signing about $10 a month).
+- **File storage trusts this computer.** Requests from `127.0.0.1` aren't signature-checked;
+  requests from other devices must carry a valid presigned signature.
+- **Not notarized or signed by a publisher (open).** The macOS app is signed ad hoc, so
+  Gatekeeper still asks once; notarization needs an Apple Developer ID ($99 a year). Windows
+  SmartScreen warns until the program is signed (Microsoft Trusted Signing, about $10 a month).
+- **mDNS isn't tested in CI.** GitHub's runner VMs don't deliver multicast, so the `.local`
+  lookup test runs only on real machines (it passes on macOS). CI does check that the web app
+  is reachable on the runner's network address and that file storage refuses unsigned requests.
 - **PDF fonts on macOS and Windows (open).** The fullbleed plugin looks for fonts in
   `/usr/share/fonts` and `/usr/local/share/fonts`, which exist only on Linux. Elsewhere PDFs use
   non-embedded base fonts that cannot show non-Latin text. Fix: ship fonts in the bundle and set
   `FULLBLEED_FONT_DIRS`.
 - **Orphaned processes (open).** If the launcher crashes, its child processes keep running.
   Postgres is reused on the next start; the other processes block their ports until killed.
-- **Size.** About 180 MB to download and 540 MB unpacked. Python dependencies are 300 MB of
-  that, Postgres 130 MB.
+- **Size.** About 190–210 MB to download. Python dependencies are about 300 MB unpacked; Postgres is
+  about 30 MB on macOS, more on Windows, and about 130 MB on Linux (zonky's server).
 
 ## Building
 
 `.github/workflows/build.yml` runs on every push:
 
 1. **frontend** (Linux): `scripts/build-frontend.sh` builds `care_fe` at `frontend/REVISION`.
+   The **bundle** jobs also run the launcher's Go tests (signature checks, names, mDNS).
 2. **bundle** (Linux, macOS, Windows): `scripts/build-bundle.sh` assembles the bundle, then
    `scripts/smoke-test.sh` starts it with a fresh data folder, waits for every service, checks
-   the web app, API health, admin sign-in and the Celery worker, takes screenshots and stops it.
+   the web app, API health, admin sign-in and the Celery worker; makes a backup and checks the
+   ZIP; sets a network name and checks the web app on the runner's network address and that
+   file storage refuses unsigned requests; takes screenshots and stops it.
    `scripts/window-screenshot.sh` then opens the launcher window and captures it.
 3. **release** (pushes to `main`): replaces the `nightly` pre-release with the three bundles.
 

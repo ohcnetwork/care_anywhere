@@ -47,7 +47,7 @@ Builds of `main` are published as the
 | macOS 12+, Apple silicon | `care-anywhere-macos-arm64.dmg` | — |
 | Linux, x64 | `care-anywhere-linux-x64.tar.gz` | glibc; WebKitGTK 4.1 for the window (`libwebkit2gtk-4.1-0`) |
 
-Each is about 190 MB to download and 540 MB unpacked.
+Each is about 190–210 MB to download.
 
 ## Run
 
@@ -75,10 +75,18 @@ Each is about 190 MB to download and 540 MB unpacked.
      and open the dashboard at `http://127.0.0.1:27099`.
 3. The first start takes 2–3 minutes while the database is created. When the window says
    **CARE is ready**, choose **Open CARE** and sign in as `admin` with the password shown.
-4. Closing the window, or **Stop CARE**, stops everything.
+4. Optional, in the window's **Settings**:
+   - **Network name:** enter a name such as `clinic` so phones, tablets and other computers on
+     the same network can open CARE at `http://clinic.local:27100` (announced over mDNS).
+   - **Daily backup:** choose a folder, for example on a USB drive. Once a day CARE's database,
+     uploaded files and keys are saved there as one ZIP; the newest 14 are kept.
+5. You can minimize the window; CARE keeps running. Closing it, or **Stop CARE**, stops
+   everything.
 
-CARE Anywhere uses ports 27099–27104 on `127.0.0.1` only, so CARE is reachable from this
-computer only. Data is kept per user, outside the app folder:
+CARE Anywhere uses ports 27099–27104. Without a network name everything listens on `127.0.0.1`
+only; with one, only the web app and file storage are reachable from the network, and file
+storage accepts only signed upload and download links from other devices. Data is kept per
+user, outside the app folder:
 
 | Linux | macOS | Windows |
 | --- | --- | --- |
@@ -94,8 +102,9 @@ worker and scheduler as child processes. It runs the cache and task queue (Redis
 file storage (S3-compatible) and the web app inside itself, so only Postgres and Python ship as
 separate programs. Its window shows the same dashboard page using the OS's built-in web view.
 
-See [docs/stack.md](docs/stack.md) for the full stack, configuration, per-OS differences and
-known problems, such as the in-memory task queue and PDF fonts on macOS and Windows.
+See [docs/stack.md](docs/stack.md) for the full stack, configuration, network name, backups,
+per-OS differences and known problems, such as the in-memory task queue and PDF fonts on macOS
+and Windows.
 
 ### PDF without native libraries
 
