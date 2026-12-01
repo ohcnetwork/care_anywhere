@@ -14,11 +14,17 @@ for p in "$root"/patches/core/*.patch; do
   patch -d "$out" -p1 --forward --quiet < "$p"
 done
 # Bundle requirements: core's lockfile minus WeasyPrint, with psycopg's prebuilt wheel.
+# Core's python-magic wheels (from the python-magic-bin find-links) bundle libmagic for
+# Linux and macOS only; on Windows, PyPI's python-magic-bin bundles it instead.
 # uv's Python, because Windows' "python3" is often a Microsoft Store stub.
 uv run --no-project --python 3.13 python - "$out/Pipfile.lock" > "$root/build/requirements.txt" <<'EOF'
 import json, sys
 for name, info in json.load(open(sys.argv[1]))["default"].items():
     if name in ("weasyprint", "psycopg-c"):
+        continue
+    if name == "python-magic":
+        print(f'python-magic{info["version"]}; sys_platform != "win32"')
+        print('python-magic-bin==0.4.14; sys_platform == "win32"')
         continue
     print(f"{'psycopg[binary]' if name == 'psycopg' else name}{info.get('version', '')}")
 EOF

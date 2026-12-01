@@ -1,11 +1,20 @@
 # CARE Anywhere
 
-Experiment: a lightweight, download-and-run build of [CARE](https://github.com/ohcnetwork/care)
-for Windows, Linux and macOS. No Docker. Self-contained Python, Postgres, a Redis-compatible
-server and an S3-compatible server, started by one launcher. Each OS gets its own build;
-a Windows build does not run on macOS or Linux.
+> [!WARNING]
+> **This is an experiment, nothing more.** It is not an official CARE release, not supported,
+> and not ready for any use. Do not use it with real patient data or in clinical settings.
+> It may change completely or be abandoned. For CARE itself, see
+> [ohcnetwork/care](https://github.com/ohcnetwork/care).
 
-Status: early. Only the PDF engine question is worked out so far.
+The experiment asks one question: can [CARE](https://github.com/ohcnetwork/care) be packaged
+as a lightweight, download-and-run app for Windows, Linux and macOS, without Docker? The idea
+is self-contained Python, Postgres, a Redis-compatible server and an S3-compatible server,
+started by one launcher. Each OS would get its own build; a Windows build would not run on
+macOS or Linux.
+
+**Status:** there is no app to download. So far the repo only shows that CARE can start and
+render PDFs without WeasyPrint's native libraries. See [docs/stack.md](docs/stack.md) for the
+planned stack and how it would run on each OS.
 
 ## PDF without native libraries
 
@@ -44,4 +53,11 @@ DJANGO_SECRET_KEY=x DATABASE_URL=postgres://u:p@localhost/care \
 ```
 
 `prepare-core.sh` also writes `build/requirements.txt`: core's locked dependencies minus
-WeasyPrint, with `psycopg[binary]` instead of the compiled `psycopg[c]`.
+WeasyPrint, with `psycopg[binary]` instead of the compiled `psycopg[c]`, and on Windows
+`python-magic-bin` instead of `python-magic` (it includes the `libmagic` DLL). On Windows, use
+`build/.venv/Scripts/python.exe` in place of `build/.venv/bin/python`.
+
+## License
+
+[MIT](LICENSE). The core patch modifies [CARE](https://github.com/ohcnetwork/care), which is
+also MIT-licensed.
