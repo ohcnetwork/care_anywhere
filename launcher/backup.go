@@ -34,7 +34,8 @@ Keep this file somewhere safe: it contains patient data and the keys above.
 To restore into a fresh CARE Anywhere data folder, stop CARE Anywhere, then:
   1. Copy files/ and secrets.json into the data folder.
   2. Start CARE Anywhere once so it creates the database, then stop it.
-  3. Restore the database with the bundled tools, for example:
+  3. Restore the database with the bundled tools (on Linux, pg_restore is in postgres/tools/bin),
+     for example:
        postgres/bin/pg_ctl start -D <data>/postgres -o "-p 27102"
        postgres/bin/pg_restore --clean --if-exists -h 127.0.0.1 -p 27102 -U postgres -d postgres database.dump
        postgres/bin/pg_ctl stop -D <data>/postgres
@@ -87,7 +88,12 @@ func (l *launcher) writeBackup() (string, error) {
 	if runtime.GOOS == "windows" {
 		exe = ".exe"
 	}
-	cmd := exec.Command(filepath.Join(l.pgBin, "pg_dump"+exe), "-Fc", "-h", "127.0.0.1",
+	pgDump := filepath.Join(l.pgBin, "pg_dump"+exe)
+	if _, err := os.Stat(pgDump); err != nil {
+		// Linux bundles keep pg_dump apart from the server (see scripts/build-bundle.sh).
+		pgDump = filepath.Join(l.pgBin, "..", "tools", "bin", "pg_dump"+exe)
+	}
+	cmd := exec.Command(pgDump, "-Fc", "-h", "127.0.0.1",
 		"-p", fmt.Sprint(l.port+2), "-U", "postgres", "-d", "postgres", "-f", dump)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+l.secrets.DBPassword)
 	hideConsole(cmd)

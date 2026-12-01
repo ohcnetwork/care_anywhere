@@ -50,13 +50,28 @@ echo "== static files"
 "$py" -m compileall -q -j 0 "$out/app" >/dev/null || true
 
 echo "== postgres $pg_version ($pg)"
-# Full, relocatable PostgreSQL builds (server and client tools such as pg_dump for backups).
+# theseus-rs builds: full, relocatable PostgreSQL with client tools such as pg_dump for backups.
 tgz=build/postgresql-$pg_version-$pg.tar.gz
 [ -f "$tgz" ] || curl -fsSL -o "$tgz" \
   "https://github.com/theseus-rs/postgresql-binaries/releases/download/$pg_version/postgresql-$pg_version-$pg.tar.gz"
 rm -rf build/pg && mkdir -p build/pg
 host_py -c "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='tar')" "$tgz" build/pg
-mv build/pg/postgresql-$pg_version-$pg "$out/postgres"
+if [ "$os" = linux ]; then
+  # theseus' Linux server needs system libraries some distributions no longer ship (libxml2.so.2),
+  # so the server comes from zonky's self-contained build. pg_dump and libpq come from theseus;
+  # they need only OpenSSL 3, Kerberos GSSAPI, zstd, lz4 and zlib from the system.
+  jar=build/postgres-linux-amd64-$pg_version.jar
+  [ -f "$jar" ] || curl -fsSL -o "$jar" \
+    "https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-linux-amd64/$pg_version/embedded-postgres-binaries-linux-amd64-$pg_version.jar"
+  rm -rf build/zonky && mkdir -p build/zonky "$out/postgres/tools/bin" "$out/postgres/tools/lib"
+  host_py -m zipfile -e "$jar" build/zonky
+  host_py -c "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='tar')" build/zonky/postgres-*.txz "$out/postgres"
+  theseus=build/pg/postgresql-$pg_version-$pg
+  cp "$theseus/bin/pg_dump" "$theseus/bin/pg_restore" "$out/postgres/tools/bin/"
+  cp -P "$theseus"/lib/libpq.so* "$out/postgres/tools/lib/"
+else
+  mv build/pg/postgresql-$pg_version-$pg "$out/postgres"
+fi
 
 echo "== frontend"
 cp -R "$frontend" "$out/app/web"
