@@ -439,13 +439,43 @@ func (l *launcher) startAPI(s *service) error {
 func (l *launcher) startWorker(s *service) error {
 	// ponytail: solo pool (one task at a time) works the same on every OS; use threads if
 	// background work queues up.
-	return l.startProcess(s, l.python, "-m", "celery", "--app=config.celery_app", "worker",
-		"--pool=solo", "--loglevel=info")
+	from := l.logSize(s)
+	if err := l.startProcess(s, l.python, "-m", "celery", "--app=config.celery_app", "worker",
+		"--pool=solo", "--loglevel=info"); err != nil {
+		return err
+	}
+	return l.waitForLog(s, from, " ready.")
 }
 
 func (l *launcher) startBeat(s *service) error {
-	return l.startProcess(s, l.python, "-m", "celery", "--app=config.celery_app", "beat",
-		"--loglevel=info", "--schedule="+filepath.Join(l.data, "celerybeat-schedule"))
+	from := l.logSize(s)
+	if err := l.startProcess(s, l.python, "-m", "celery", "--app=config.celery_app", "beat",
+		"--loglevel=info", "--schedule="+filepath.Join(l.data, "celerybeat-schedule")); err != nil {
+		return err
+	}
+	return l.waitForLog(s, from, "beat: Starting")
+}
+
+func (l *launcher) logSize(s *service) int64 {
+	if info, err := os.Stat(l.logPath(s.Key)); err == nil {
+		return info.Size()
+	}
+	return 0
+}
+
+// waitForLog waits until the service logs marker after offset; after that, staying alive
+// counts as healthy.
+func (l *launcher) waitForLog(s *service, offset int64, marker string) error {
+	s.check = func() error {
+		b, err := os.ReadFile(l.logPath(s.Key))
+		if err != nil || int64(len(b)) < offset || !strings.Contains(string(b[offset:]), marker) {
+			return errors.New("waiting for " + strings.TrimSpace(marker))
+		}
+		return nil
+	}
+	err := l.waitFor(s, 120*time.Second)
+	s.check = nil
+	return err
 }
 
 // stopAll stops services in reverse order.

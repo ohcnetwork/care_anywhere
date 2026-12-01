@@ -85,6 +85,7 @@ jobs:
       - name: Name the screenshots by OS
         if: always()
         run: |
+          shopt -s nullglob
           cd dist/screenshots 2>/dev/null || exit 0
           for f in *.png; do mv "$f" "${{ runner.os }}-$f"; done
 
