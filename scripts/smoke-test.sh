@@ -13,6 +13,12 @@ web=http://127.0.0.1:27100
 py() { uv run --no-project --python 3.13 python "$@"; }
 native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 
+# Run from a read-only bundle, as macOS does for apps opened from Downloads (App Translocation),
+# so anything that writes into the app fails here.
+case "$(uname -s)" in
+  Linux*|Darwin*) chmod -R a-w "$bundle" ;;
+esac
+
 for exe in "$bundle/care-anywhere.exe" "$bundle/CARE Anywhere.app/Contents/MacOS/care-anywhere" "$bundle/care-anywhere"; do
   [ -x "$exe" ] && break
 done

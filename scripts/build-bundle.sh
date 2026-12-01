@@ -23,11 +23,16 @@ frontend=${FRONTEND_DIST:-$root/build/care_fe/build}
 host_py() { uv run --no-project --python 3.13 python "$@"; }
 
 [ -f "$frontend/index.html" ] || { echo "frontend build missing at $frontend (run scripts/build-frontend.sh)" >&2; exit 1; }
+[ -d "$out" ] && chmod -R u+w "$out" # smoke-test.sh leaves bundles read-only
 rm -rf "$out" && mkdir -p "$out/app"
 
 echo "== core"
 ./scripts/prepare-core.sh
 cp -R build/core "$out/app/core"
+# Core's deployment settings read jwks.b64.txt (and create it if missing) even when JWKS_BASE64
+# is set, which fails in a read-only app. The launcher always sets JWKS_BASE64; this placeholder
+# only stops the write, and isn't a key, so CARE fails instead of using it if the variable is lost.
+printf 'unused: CARE Anywhere passes the signing keys in JWKS_BASE64\n' > "$out/app/core/jwks.b64.txt"
 # Compiled translations: core ships only .po files. Babel avoids needing GNU gettext.
 uv run --no-project --python 3.13 --with babel pybabel compile -d "$out/app/core/locale" -D django
 
