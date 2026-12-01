@@ -1,15 +1,16 @@
-# CARE Portable
+# CARE Anywhere
 
 Experiment: a lightweight, download-and-run build of [CARE](https://github.com/ohcnetwork/care)
-for Windows, Linux and macOS. No Docker. Portable Python, Postgres, a Redis-compatible server
-and an S3-compatible server, started by one launcher.
+for Windows, Linux and macOS. No Docker. Self-contained Python, Postgres, a Redis-compatible
+server and an S3-compatible server, started by one launcher. Each OS gets its own build;
+a Windows build does not run on macOS or Linux.
 
 Status: early. Only the PDF engine question is worked out so far.
 
 ## PDF without native libraries
 
 Core renders PDFs with WeasyPrint, which needs Pango/GTK libraries that are hard to bundle on
-Windows and macOS. CARE Portable uses the
+Windows and macOS. CARE Anywhere uses the
 [care_fullbleed_pdf](https://github.com/egovhealthcare/care_fullbleed_pdf) plugin (Rust engine,
 pip wheels only) instead.
 
@@ -26,6 +27,7 @@ upstream issue is drafted, not filed: [`docs/issue-optional-weasyprint.md`](docs
 | `patches/core/*.patch` | Temporary core changes, applied in order |
 | `scripts/prepare-core.sh` | Exports that core revision to `build/core`, applies the patches, writes `build/requirements.txt` |
 | `scripts/check-pdf-without-weasyprint.py` | Checks core starts and renders PDFs via fullbleed without WeasyPrint |
+| `.github/workflows/check.yml` | Runs the check on Linux, macOS and Windows on every push |
 | `docs/` | Notes and drafts |
 | `build/` | Generated; ignored |
 

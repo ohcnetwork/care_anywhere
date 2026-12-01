@@ -46,7 +46,7 @@ assert "weasyprint" not in sys.modules or sys.modules["weasyprint"] is None
 generator = GeneratorRegistry.get("pdf")
 assert generator.__name__ == "FullbleedGenerator", generator
 
-pdf = generator().generate("<h1>CARE Portable</h1><p>Rendered without WeasyPrint.</p>")
+pdf = generator().generate("<h1>CARE Anywhere</h1><p>Rendered without WeasyPrint.</p>")
 assert pdf.startswith(b"%PDF"), pdf[:20]
 
 assert ReportURLFetcher().fetch("data:text/plain,ok").read() == b"ok"

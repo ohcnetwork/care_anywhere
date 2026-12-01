@@ -1,0 +1,2 @@
+# LF everywhere: shell scripts break under Git Bash with CRLF, and patches must match core's LF files.
+* text=auto eol=lf

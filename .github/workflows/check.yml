@@ -1,0 +1,57 @@
+name: check
+
+# Core starts and renders PDFs through care_fullbleed_pdf without WeasyPrint, on each OS.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdf-without-weasyprint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARE_CORE_REPO: ${{ github.workspace }}/core-src
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read pinned core revision
+        id: core
+        run: echo "rev=$(cat patches/core/REVISION)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: ohcnetwork/care
+          ref: ${{ steps.core.outputs.rev }}
+          path: core-src
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Prepare patched core
+        run: ./scripts/prepare-core.sh
+
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.13 build/.venv
+          uv pip install --python build/.venv -r build/requirements.txt \
+            --find-links https://github.com/ohcnetwork/python-magic-bin/releases/expanded_assets/v0.1 \
+            "care_fullbleed_pdf @ git+https://github.com/egovhealthcare/care_fullbleed_pdf.git@64d0edb"
+
+      - name: Check PDF rendering without WeasyPrint
+        env:
+          DJANGO_SECRET_KEY: ci-only
+          DATABASE_URL: postgres://u:p@localhost/care
+        run: |
+          py=build/.venv/bin/python
+          [ -x "$py" ] || py=build/.venv/Scripts/python.exe
+          "$py" scripts/check-pdf-without-weasyprint.py build/core
+          "$py" scripts/check-pdf-without-weasyprint.py build/core --broken-weasyprint

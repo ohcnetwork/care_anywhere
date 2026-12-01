@@ -1,4 +1,4 @@
-# DRAFT — not filed. File on ohcnetwork/care only if the CARE Portable experiment works out.
+# DRAFT — not filed. File on ohcnetwork/care only if the CARE Anywhere experiment works out.
 
 ## Make WeasyPrint optional so another PDF generator can replace it
 
@@ -55,7 +55,7 @@ generators do not depend on WeasyPrint's fetcher at all.
 
 ### Verification
 
-`scripts/check-pdf-without-weasyprint.py` in CARE Portable:
+`scripts/check-pdf-without-weasyprint.py` in CARE Anywhere:
 
 | Core | WeasyPrint | Result |
 | --- | --- | --- |
