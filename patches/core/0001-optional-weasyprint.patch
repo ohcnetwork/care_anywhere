@@ -1,0 +1,134 @@
+--- a/care/emr/reports/renderer/generators/weasyprint_generator.py
++++ b/care/emr/reports/renderer/generators/weasyprint_generator.py
+@@ -10,9 +10,23 @@
+ from django.http import HttpResponse
+ from PIL import Image
+ from pydantic import Field
+-from weasyprint import CSS, HTML
+-from weasyprint.text.fonts import FontConfiguration
+-from weasyprint.urls import URLFetcher, URLFetcherResponse, iri_to_uri
++try:
++    from weasyprint import CSS, HTML
++    from weasyprint.text.fonts import FontConfiguration
++    from weasyprint.urls import URLFetcher, URLFetcherResponse, iri_to_uri
++except (ImportError, OSError) as exc:
++    # WeasyPrint, or the native libraries it loads on import (Pango, HarfBuzz), is
++    # missing. Keep the report fetcher and options importable so another "pdf"
++    # generator can be registered; only WeasyPrint rendering is unavailable.
++    CSS = HTML = FontConfiguration = None
++    WEASYPRINT_IMPORT_ERROR = exc
++    from care.emr.reports.renderer.generators.url_fetcher import (
++        URLFetcher,
++        URLFetcherResponse,
++        iri_to_uri,
++    )
++else:
++    WEASYPRINT_IMPORT_ERROR = None
+ 
+ from care.emr.reports.renderer.generators.base import BaseOptions, BaseOutputGenerator
+ from care.emr.reports.renderer.resource_policy import (
+@@ -145,6 +159,9 @@
+     ) -> bytes:
+         options = options or WeasyPrintGeneratorOptions()
+         try:
++            if self.HTML is None:
++                msg = f"WeasyPrint is unavailable: {WEASYPRINT_IMPORT_ERROR}"
++                raise RuntimeError(msg)
+             # Templates can load embedded assets, images, CSS, and fonts from explicitly
+             # trusted origins. Files and redirects remain inaccessible.
+             url_fetcher = ReportURLFetcher()
+@@ -236,6 +253,12 @@
+ def _register():
+     from care.emr.reports.renderer.generators.registry import GeneratorRegistry
+ 
++    if HTML is None:
++        logger.warning(
++            "WeasyPrint unavailable, built-in PDF generator not registered: %s",
++            WEASYPRINT_IMPORT_ERROR,
++        )
++        return
+     GeneratorRegistry.register("pdf", WeasyPrintGenerator, "application/pdf", ".pdf")
+ 
+ 
+--- /dev/null
++++ b/care/emr/reports/renderer/generators/url_fetcher.py
+@@ -0,0 +1,79 @@
++"""Fallback for the parts of weasyprint.urls that ReportURLFetcher builds on.
++
++Used only when WeasyPrint cannot be imported, so report resources can still be
++fetched (for example by a plugin PDF generator) under the same origin, size and
++type checks. Only data: and https: are supported; ReportURLFetcher allows no more.
++"""
++
++from email.message import EmailMessage
++from io import BytesIO
++from urllib import request
++from urllib.parse import quote
++
++
++def iri_to_uri(url):
++    if url.startswith("data:"):
++        return url
++    return quote(url.encode(), safe=b"/:?#[]@!$&'()*+,;=~%")
++
++
++class URLFetcher(request.OpenerDirector):
++    def __init__(
++        self,
++        timeout=10,
++        http_headers=None,
++        allowed_protocols=None,
++        allow_redirects=True,
++        **kwargs,
++    ):
++        super().__init__()
++        handlers = [
++            request.ProxyHandler(),
++            request.UnknownHandler(),
++            request.HTTPDefaultErrorHandler(),
++            request.HTTPErrorProcessor(),
++            request.DataHandler(),
++            request.HTTPSHandler(),
++        ]
++        if allow_redirects:
++            handlers.append(request.HTTPRedirectHandler())
++        for handler in handlers:
++            self.add_handler(handler)
++        self._timeout = timeout
++        self._http_headers = dict(http_headers or {})
++        self._allowed_protocols = allowed_protocols
++        self._request = None
++
++    def fetch(self, url, headers=None):
++        scheme = url.split(":", 1)[0].lower() if ":" in url else ""
++        if self._allowed_protocols is not None and scheme not in self._allowed_protocols:
++            msg = f"URI uses disallowed protocol: {url}"
++            raise ValueError(msg)
++        http_request = request.Request(  # noqa: S310 - scheme checked above.
++            iri_to_uri(url), headers={**self._http_headers, **(headers or {})}
++        )
++        response = super().open(http_request, timeout=self._timeout)
++        try:
++            body = response.read()
++        finally:
++            response.close()
++        return URLFetcherResponse(response.url, body, response.headers, response.status)
++
++
++class URLFetcherResponse:
++    def __init__(self, url, body=None, headers=None, status=200, **kwargs):
++        self.url = url
++        self.status = status
++        self.headers = EmailMessage()
++        for key, value in (headers or {}).items():
++            try:
++                self.headers[key] = value
++            except ValueError:
++                pass  # Forbidden duplicate header.
++        self._file_obj = BytesIO(body or b"")
++
++    def read(self, *args, **kwargs):
++        return self._file_obj.read(*args, **kwargs)
++
++    def close(self):
++        self._file_obj.close()
