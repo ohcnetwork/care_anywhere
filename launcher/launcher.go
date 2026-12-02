@@ -88,6 +88,7 @@ type launcher struct {
 	sharedPort int // port other devices open CARE on: 80 when it was free, else port
 	settings   settings
 	backupMu   sync.Mutex
+	restoreSt  restoreStatus
 	mu         sync.Mutex
 }
 
@@ -293,16 +294,21 @@ func (l *launcher) generation() int {
 }
 
 // restart stops every service and starts them again, for example to apply a new network name.
-func (l *launcher) restart() {
+// between, when set, runs while everything is stopped. It reports false if CARE was already
+// stopping or restarting.
+func (l *launcher) restart(between func()) bool {
 	l.mu.Lock()
 	if l.restarting || l.stopping {
 		l.mu.Unlock()
-		return
+		return false
 	}
 	l.restarting = true
 	l.mu.Unlock()
 
 	l.stopAll()
+	if between != nil {
+		between()
+	}
 	for _, s := range l.services {
 		s.cmd, s.exited, s.check, s.stop = nil, nil, nil, nil
 		s.set(waiting, "")
@@ -312,6 +318,7 @@ func (l *launcher) restart() {
 	l.stopping, l.restarting = false, false
 	l.mu.Unlock()
 	l.startAll()
+	return true
 }
 
 // monitor keeps the dashboard's view of each service current.

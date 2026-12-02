@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,7 @@ type status struct {
 	Username   string          `json:"username"`
 	Password   string          `json:"password"`
 	BackupKey  string          `json:"backupKey"`
+	Restore    restoreStatus   `json:"restore"`
 	Settings   settings        `json:"settings"`
 	BackupDays int             `json:"backupKeepCount"`
 	Services   []serviceStatus `json:"services"`
@@ -50,6 +52,7 @@ func (l *launcher) status() status {
 		Username:   "admin",
 		Password:   l.secrets.AdminPassword,
 		BackupKey:  l.secrets.BackupKey,
+		Restore:    l.restoreStatus(),
 		Settings:   l.getSettings(),
 		BackupDays: backupsKept,
 	}
@@ -125,7 +128,7 @@ func (l *launcher) serveDashboard() (string, error) {
 			return
 		}
 		if restart {
-			go l.restart()
+			go l.restart(nil)
 		}
 		reply(w, map[string]bool{"restarting": restart})
 	})
@@ -137,8 +140,28 @@ func (l *launcher) serveDashboard() (string, error) {
 		}
 		reply(w, map[string]string{"file": path})
 	})
+	mux.HandleFunc("POST /api/restore", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ File, Key string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			replyError(w, err)
+			return
+		}
+		if err := l.startRestore(req.File, strings.TrimSpace(req.Key)); err != nil {
+			replyError(w, err)
+			return
+		}
+		reply(w, map[string]bool{"started": true})
+	})
+	mux.HandleFunc("POST /api/choose-file", func(w http.ResponseWriter, r *http.Request) {
+		file, err := choosePath(true)
+		if err != nil {
+			replyError(w, err)
+			return
+		}
+		reply(w, map[string]string{"file": file})
+	})
 	mux.HandleFunc("POST /api/choose-folder", func(w http.ResponseWriter, r *http.Request) {
-		dir, err := chooseFolder()
+		dir, err := choosePath(false)
 		if err != nil {
 			replyError(w, err)
 			return
@@ -176,7 +199,7 @@ func tail(path string, n int) []string {
 
 // hasLog limits the logs endpoint to the launcher's own log files.
 func (l *launcher) hasLog(key string) bool {
-	if key == "launcher" || key == "postgres-server" {
+	if key == "launcher" || key == "postgres-server" || key == "restore" {
 		return true
 	}
 	for _, s := range l.services {

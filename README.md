@@ -84,6 +84,8 @@ Each is about 190–210 MB to download.
      Backups open only with the **backup key** shown under the folder: keep a copy of it away
      from this computer (printed, or in a password manager). `HOW-TO-RESTORE.txt` in the backup
      folder explains how to open one.
+   - **Restore from a backup:** choose a backup (and its key, if it came from another computer).
+     CARE backs up the current data first, so a restore can be undone by restoring that backup.
 5. You can minimize the window; CARE keeps running. Closing it, or **Stop CARE**, stops
    everything.
 

@@ -81,6 +81,18 @@ py -m zipfile -l "$zip" | grep -q "database.dump" || fail "backup has no databas
 py -m zipfile -l "$zip" | grep -q "secrets.json" || fail "backup has no secrets"
 echo "backup ok: $enc (encrypted, opens with the backup key)"
 
+echo "checking restore"
+mkdir -p "$data/files/patient-bucket" && echo marker > "$data/files/patient-bucket/restore-marker.txt"
+action restore "{\"file\": $(json_str "$(native "$enc")")}" | grep -q started || fail "restore didn't start"
+while curl -fsS "$dash/api/status" | grep -q '"running":true'; do sleep 3; done
+wait_ready
+r=$(echo "$st" | py -c 'import json,sys; r=json.load(sys.stdin)["restore"]; print(r["error"] or "ok:" + r["safety"])')
+case "$r" in ok:?*) ;; *) fail "restore failed: $r" ;; esac
+[ ! -e "$data/files/patient-bucket/restore-marker.txt" ] || fail "restore kept a file that isn't in the backup"
+curl -fsS -X POST "$web/api/v1/auth/login/" -H "Content-Type: application/json" \
+  -d "{\"username\":\"admin\",\"password\":\"$password\"}" | grep -q '"access"' || fail "admin sign-in failed after restore"
+echo "restore ok: the data it replaced is in ${r#ok:}"
+
 echo "checking the network name"
 action settings '{"network_name": "care-anywhere-ci"}' | grep -q '"restarting":true' || fail "saving the network name failed"
 sleep 5

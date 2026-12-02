@@ -39,7 +39,10 @@ The ZIP holds:
   files/         Files uploaded to CARE
   secrets.json   Keys and passwords of the CARE Anywhere install it came from
 
-To restore into a fresh CARE Anywhere data folder, stop CARE Anywhere, then:
+To restore, use "Restore from a backup" in CARE Anywhere's Settings: it backs up the current
+data first, then replaces it with the backup, on this or another computer.
+
+To restore by hand instead, into a fresh CARE Anywhere data folder, stop CARE Anywhere, then:
   1. Copy files/ and secrets.json into the data folder.
   2. Start CARE Anywhere once so it creates the database, then stop it.
   3. Restore the database with the bundled tools (on Linux, pg_restore is in postgres/tools/bin),
@@ -65,7 +68,11 @@ func (l *launcher) backupLoop(gen int) {
 func (l *launcher) backup() (string, error) {
 	l.backupMu.Lock()
 	defer l.backupMu.Unlock()
-	path, err := l.writeBackup()
+	dir := l.getSettings().BackupDir
+	if dir == "" {
+		return "", errors.New("choose a backup folder first")
+	}
+	path, err := l.writeBackup(dir)
 	_ = l.updateSettings(func(s *settings) {
 		if err != nil {
 			s.LastBackupError = err.Error()
@@ -81,26 +88,14 @@ func (l *launcher) backup() (string, error) {
 	return path, err
 }
 
-func (l *launcher) writeBackup() (string, error) {
-	dir := l.getSettings().BackupDir
-	if dir == "" {
-		return "", errors.New("choose a backup folder first")
-	}
+func (l *launcher) writeBackup(dir string) (string, error) {
 	if err := checkWritable(dir); err != nil {
 		return "", err
 	}
 
 	dump := filepath.Join(l.data, "backup.dump.tmp")
 	defer os.Remove(dump)
-	exe := ""
-	if runtime.GOOS == "windows" {
-		exe = ".exe"
-	}
-	pgDump := filepath.Join(l.pgBin, "pg_dump"+exe)
-	if _, err := os.Stat(pgDump); err != nil {
-		// Linux bundles keep pg_dump apart from the server (see scripts/build-bundle.sh).
-		pgDump = filepath.Join(l.pgBin, "..", "tools", "bin", "pg_dump"+exe)
-	}
+	pgDump := l.pgTool("pg_dump")
 	cmd := exec.Command(pgDump, "-Fc", "-h", "127.0.0.1",
 		"-p", fmt.Sprint(l.port+2), "-U", "postgres", "-d", "postgres", "-f", dump)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+l.secrets.DBPassword)
@@ -218,31 +213,49 @@ func checkWritable(dir string) error {
 	return os.Remove(f.Name())
 }
 
-// chooseFolder shows the OS's folder picker and returns the chosen folder.
-func chooseFolder() (string, error) {
-	const prompt = "Choose where to save CARE backups"
+// choosePath shows the OS's picker for a backup file, or for a folder to save backups in.
+func choosePath(file bool) (string, error) {
+	prompt, what := "Choose where to save CARE backups", "folder"
+	if file {
+		prompt, what = "Choose a CARE Anywhere backup to restore", "file"
+	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("osascript", "-e", `POSIX path of (choose folder with prompt "`+prompt+`")`)
+		cmd = exec.Command("osascript", "-e", `POSIX path of (choose `+what+` with prompt "`+prompt+`")`)
 	case "windows":
+		dialog := `$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '` + prompt + `'; ` +
+			`if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }`
+		if file {
+			dialog = `$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '` + prompt + `'; ` +
+				`$d.Filter = 'CARE Anywhere backups|*.zip.age;*.zip'; if ($d.ShowDialog() -eq 'OK') { $d.FileName }`
+		}
 		cmd = exec.Command("powershell", "-NoProfile", "-STA", "-Command",
-			`Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; `+
-				`$d.Description = '`+prompt+`'; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }`)
+			`Add-Type -AssemblyName System.Windows.Forms; `+dialog)
 		hideConsole(cmd)
 	default:
 		if _, err := exec.LookPath("zenity"); err == nil {
-			cmd = exec.Command("zenity", "--file-selection", "--directory", "--title="+prompt)
+			cmd = exec.Command("zenity", "--file-selection", "--title="+prompt)
+			if !file {
+				cmd.Args = append(cmd.Args, "--directory")
+			}
 		} else if _, err := exec.LookPath("kdialog"); err == nil {
-			cmd = exec.Command("kdialog", "--getexistingdirectory", "--title", prompt)
+			flag := "--getexistingdirectory"
+			if file {
+				flag = "--getopenfilename"
+			}
+			cmd = exec.Command("kdialog", flag, ".", "--title", prompt)
 		} else {
-			return "", errors.New("no folder picker available: type the folder path instead")
+			return "", errors.New("no file picker available: type the path instead")
 		}
 	}
 	out, err := cmd.Output()
-	dir := strings.TrimRight(strings.TrimSpace(string(out)), `/\`)
-	if err != nil || dir == "" {
-		return "", errors.New("no folder chosen")
+	path := strings.TrimSpace(string(out))
+	if !file {
+		path = strings.TrimRight(path, `/\`)
 	}
-	return dir, nil
+	if err != nil || path == "" {
+		return "", errors.New("nothing chosen")
+	}
+	return path, nil
 }

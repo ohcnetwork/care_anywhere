@@ -157,6 +157,19 @@
           <button class="button outline small" id="key-copy" type="button">Copy key</button>
         </div>
       </div>
+      <div class="setting">
+        <h3>Restore from a backup</h3>
+        <p class="muted">Replaces all of CARE's data with a backup. The current data is backed up first, so a restore can be undone by restoring that backup.</p>
+        <div class="row">
+          <label class="field"><input id="restore-file" placeholder="Backup file (care-anywhere-backup-….zip.age)" autocomplete="off" spellcheck="false" aria-label="Backup file"></label>
+          <button class="button outline" id="restore-choose" type="button">Choose backup…</button>
+        </div>
+        <div class="row">
+          <label class="field"><input id="restore-key" type="password" placeholder="Backup key: leave empty to use this computer's key" autocomplete="off" spellcheck="false" aria-label="Backup key"></label>
+          <button class="button danger" id="restore-start" type="button">Restore</button>
+        </div>
+        <div class="note" id="restore-note" role="status"></div>
+      </div>
     </div>
   </section>
 
@@ -213,6 +226,14 @@
       else note("backup-note", cfg.backup_dir ? "No backup yet. One runs when CARE is ready." : "Backups are off until you choose a folder.");
     }
     $("backup-now").disabled = !cfg.backup_dir || !st.ready;
+    const r = st.restore;
+    if (!$("restore-note").dataset.sticky) {
+      if (r.running) note("restore-note", r.step);
+      else if (r.error) note("restore-note", `Restore failed: ${r.error}${r.safety ? `. The data from before is in ${r.safety}` : ""}`, "error");
+      else if (r.safety) note("restore-note", `Restored. The data it replaced is saved in ${r.safety}`, "ok");
+      else note("restore-note", "");
+    }
+    $("restore-start").disabled = r.running || !st.ready;
   }
 
   function sticky(id, text, kind) {
@@ -257,6 +278,29 @@
       sticky("backup-note", `Saved ${file}`, "ok");
     } catch (e) { sticky("backup-note", `Backup failed: ${e.message}`, "error"); }
     refresh();
+  };
+  $("restore-choose").onclick = async () => {
+    try { $("restore-file").value = (await post("/api/choose-file")).file; }
+    catch (e) { sticky("restore-note", e.message, "error"); }
+  };
+  // Native web views don't reliably show confirm(), so the button asks twice instead.
+  let confirmRestore = false;
+  $("restore-start").onclick = async () => {
+    const file = $("restore-file").value.trim();
+    if (!file) { sticky("restore-note", "Choose a backup first.", "error"); return; }
+    if (!confirmRestore) {
+      confirmRestore = true;
+      $("restore-start").textContent = "Click again to replace all data";
+      setTimeout(() => { confirmRestore = false; $("restore-start").textContent = "Restore"; }, 5000);
+      return;
+    }
+    confirmRestore = false;
+    $("restore-start").textContent = "Restore";
+    try {
+      await post("/api/restore", { file, key: $("restore-key").value });
+      $("restore-key").value = "";
+      refresh();
+    } catch (e) { sticky("restore-note", e.message, "error"); }
   };
   const openLogs = new Set();
   let password = "";

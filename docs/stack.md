@@ -146,8 +146,22 @@ counting unencrypted `.zip` backups from earlier versions, which aren't deleted 
   this computer, which already holds the data unencrypted, so encryption adds nothing there.
 - **Opening a backup.** `age -d -i key.txt -o backup.zip <backup>.zip.age` with the standard age
   tool. `HOW-TO-RESTORE.txt` is written next to the backups with this and the restore steps.
-- **Restoring** is manual for now: open the backup, then follow `README.txt` inside it
-  (`pg_restore` with the bundled tools).
+- **Restoring** is in the window: **Restore from a backup** takes a backup file and its key
+  (empty means this computer's key), and also accepts unencrypted `.zip` backups from earlier
+  versions. The launcher:
+  1. opens and unpacks the backup into `restore/` in the data folder, taking only
+     `database.dump`, `secrets.json` and `files/`, and only paths inside that folder;
+  2. backs up the current data (to the backup folder, or `backups/` in the data folder), and
+     stops if that fails;
+  3. stops CARE, starts only PostgreSQL, and restores the dump into a new database
+     `care_restore`. If that fails, it's dropped and nothing has changed;
+  4. renames `postgres` to `care_replaced` and `care_restore` to `postgres` in one transaction,
+     swaps in the backup's files, and takes the backup's `secrets.json` (admin password,
+     Django and sign-in keys), keeping this computer's database password;
+  5. drops the replaced database and files, which are in the safety backup, and starts CARE,
+     whose setup step migrates a backup from an older CARE.
+
+  The log is `logs/restore.log`. `README.txt` in each backup still describes restoring by hand.
 
 ## Per-OS differences
 
