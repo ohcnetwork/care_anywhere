@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os/exec"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,13 +26,50 @@ func (l *launcher) startMDNS(s *service) error {
 		s.set(off, "CARE is reachable from this computer only. Set a network name below to share it.")
 		return nil
 	}
-	server, err := announce(name + ".local")
-	if err != nil {
-		return err
+	if runtime.GOOS == "darwin" {
+		// macOS's Local Network privacy blocks the app's own multicast replies, so the system's
+		// mDNS service (mDNSResponder, through dns-sd) announces the name instead.
+		ip, err := lanIP()
+		if err != nil {
+			return err
+		}
+		// ponytail: the address is read once; after the Mac changes network, restart CARE Anywhere.
+		cmd := exec.Command("/usr/bin/dns-sd", "-P", "CARE "+name, "_http._tcp", "local",
+			fmt.Sprint(l.publicPort()), name+".local", ip)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("dns-sd: %w", err)
+		}
+		go cmd.Wait()
+		s.stop = func() { cmd.Process.Kill() }
+	} else {
+		server, err := announce(name + ".local")
+		if err != nil {
+			return err
+		}
+		s.stop = func() { server.Close() }
 	}
-	s.stop = func() { server.Close() }
-	s.set(running, fmt.Sprintf("Other devices on this network can open CARE at http://%s.local:%d", name, l.port))
+	s.set(running, "Other devices on this network can open CARE at "+l.careURL())
 	return nil
+}
+
+// lanIP is this computer's address on the network its default route uses.
+func lanIP() (string, error) {
+	conn, err := net.Dial("udp4", "192.0.2.1:9") // no packet is sent
+	if err != nil {
+		return "", fmt.Errorf("no network connection: %w", err)
+	}
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).IP.String(), nil
+}
+
+// publicPort is the port other devices open CARE on.
+func (l *launcher) publicPort() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sharedPort == 0 {
+		return l.port
+	}
+	return l.sharedPort
 }
 
 // announce answers mDNS lookups for host (for example "clinic.local") until closed.
@@ -162,7 +201,10 @@ func awsEncode(s string, encodeSlash bool) string {
 // careURL is the address to open CARE at: the network name when set.
 func (l *launcher) careURL() string {
 	if name := l.getSettings().NetworkName; name != "" {
-		return fmt.Sprintf("http://%s.local:%d", name, l.port)
+		if p := l.publicPort(); p != 80 {
+			return fmt.Sprintf("http://%s.local:%d", name, p)
+		}
+		return fmt.Sprintf("http://%s.local", name)
 	}
 	return fmt.Sprintf("http://127.0.0.1:%d", l.port)
 }

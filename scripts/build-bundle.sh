@@ -123,6 +123,7 @@ if [ "$os" = macos ]; then
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Other devices on this network open CARE through this computer.</string>
 </dict>
 </plist>
 PLIST

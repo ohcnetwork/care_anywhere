@@ -47,7 +47,7 @@ flowchart LR
 | Background tasks | Celery worker, `--pool=solo` | Python process |
 | Scheduled tasks | Celery beat | Python process |
 | Python | `python-build-standalone` 3.13 via `uv`, with dependencies in `app/site-packages`, precompiled at build time | Used by the three Python processes |
-| Network name | mDNS responder ([pion/mdns](https://github.com/pion/mdns)) for `<name>.local` | Inside the launcher, when set |
+| Network name | `<name>.local` over mDNS: macOS's own mDNSResponder (through `dns-sd -P`) on macOS, an mDNS responder ([pion/mdns](https://github.com/pion/mdns)) inside the launcher elsewhere | When set |
 | Backups | `pg_dump` plus uploaded files and keys, zipped daily | Inside the launcher |
 | PDF engine | `care_fullbleed_pdf` plugin instead of WeasyPrint | Inside the CARE API and worker |
 
@@ -66,7 +66,7 @@ The launcher passes settings to core as environment variables, so no core files 
 | `BUCKET_*`, `FILE_UPLOAD_BUCKET`, `FACILITY_S3_BUCKET` | The launcher's S3-compatible server |
 | `DJANGO_SECRET_KEY`, `JWKS_BASE64` | Generated on first run, kept in `secrets.json` in the data folder |
 | `ADDITIONAL_PLUGS` | `care_fullbleed_pdf` |
-| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:27100`, `http://localhost:27100`, and `http://<name>.local:27100` when a network name is set |
+| `CSRF_TRUSTED_ORIGINS` | `http://127.0.0.1:27100`, `http://localhost:27100`, and `http://<name>.local` and `http://<name>.local:27100` when a network name is set |
 | `BUCKET_EXTERNAL_ENDPOINT` | `http://<name>.local:27104` when a network name is set, so other devices can use upload and download links |
 | `PYTHONDONTWRITEBYTECODE` | `1`: nothing is written inside the app at runtime (it would break the macOS signature) |
 
@@ -101,15 +101,22 @@ It lives outside the app folder, so a new version doesn't touch the data.
 The dashboard asks for a network name, such as `clinic`, until one is set. Saving it restarts
 CARE so that:
 
-- the launcher answers mDNS lookups for `clinic.local` with this computer's address, so phones,
-  tablets and other computers on the same network can open `http://clinic.local:27100`;
-- the web app (port 27100) and file storage (port 27104) listen on every network interface;
+- `clinic.local` is announced over mDNS with this computer's address, so phones, tablets and
+  other computers on the same network can open `http://clinic.local`;
+- the web app listens on port 80 as well as 27100 when the OS allows it. Linux keeps ports below
+  1024 for root, and another web server may already hold 80; then the address is
+  `http://clinic.local:27100`;
+- the web app and file storage (port 27104) listen on every network interface;
 - the dashboard, database, API, cache and task queue stay on `127.0.0.1`.
 
 File storage serves other devices only for requests with a valid, unexpired AWS Signature V4
 presigned URL, which is what CARE's API hands to browsers for uploads and downloads. Programs
 on this computer are trusted, as they can read the data folder anyway. **This computer only**
 turns the network name off again.
+
+On macOS the app's own multicast replies are blocked by Local Network privacy, so the name is
+announced by macOS's mDNSResponder (`dns-sd -P`) instead. The address is read when CARE starts:
+after the computer moves to another network, restart CARE Anywhere.
 
 Not handled: Windows may ask once to allow the launcher through its firewall; networks that
 block multicast (some guest Wi-Fi) won't resolve `.local` names; there's no HTTPS.
@@ -164,7 +171,7 @@ Each OS's bundle is built on that OS by GitHub Actions, so nothing is cross-comp
   Gatekeeper still asks once; notarization needs an Apple Developer ID ($99 a year). Windows
   SmartScreen warns until the program is signed (Microsoft Trusted Signing, about $10 a month).
 - **mDNS isn't tested in CI.** GitHub's runner VMs don't deliver multicast, so the `.local`
-  lookup test runs only on real machines (it passes on macOS). CI does check that the web app
+  lookup test runs only on real machines (it passes on macOS; the app itself was checked on macOS 26). CI does check that the web app
   is reachable on the runner's network address and that file storage refuses unsigned requests.
 - **PDF fonts on macOS and Windows (open).** The fullbleed plugin looks for fonts in
   `/usr/share/fonts` and `/usr/local/share/fonts`, which exist only on Linux. Elsewhere PDFs use

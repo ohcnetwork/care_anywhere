@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -79,6 +80,25 @@ func (l *launcher) startWeb(s *service) error {
 	})
 	if err := l.listen(s, mux); err != nil {
 		return err
+	}
+	l.mu.Lock()
+	l.sharedPort = l.port
+	l.mu.Unlock()
+	if l.getSettings().NetworkName != "" {
+		// Also serve on port 80, so other devices can open plain http://<name>.local. Linux only
+		// lets root use ports below 1024, and another web server may hold it: then CARE stays on
+		// its own port.
+		if ln, err := net.Listen("tcp", ":80"); err != nil {
+			log.Printf("port 80 unavailable, sharing CARE on port %d: %v", l.port, err)
+		} else {
+			srv := &http.Server{Handler: mux, ReadHeaderTimeout: 30 * time.Second}
+			go srv.Serve(ln)
+			stopMain := s.stop
+			s.stop = func() { srv.Close(); stopMain() }
+			l.mu.Lock()
+			l.sharedPort = 80
+			l.mu.Unlock()
+		}
 	}
 	s.check = httpCheck(fmt.Sprintf("http://127.0.0.1:%d/", s.Port))
 	return nil

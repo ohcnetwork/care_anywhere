@@ -78,12 +78,18 @@ echo "checking the network name"
 action settings '{"network_name": "care-anywhere-ci"}' | grep -q '"restarting":true' || fail "saving the network name failed"
 sleep 5
 wait_ready
-echo "$st" | grep -q '"careUrl":"http://care-anywhere-ci.local:27100"' || fail "CARE address doesn't use the network name: $st"
+# Port 80 when the OS allows it (Linux keeps it for root), else CARE's own port.
+care_url=$(echo "$st" | grep -o '"careUrl":"[^"]*"' | cut -d'"' -f4)
+case "$care_url" in
+  http://care-anywhere-ci.local) shared=80 ;;
+  http://care-anywhere-ci.local:27100) shared=27100 ;;
+  *) fail "CARE address doesn't use the network name: $st" ;;
+esac
 ip=$(py -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('192.0.2.1', 9)); print(s.getsockname()[0])")
-curl -fsS "http://$ip:27100/" | grep -q 'id="root"' || fail "web app not reachable at the network address $ip"
+curl -fsS "http://$ip:$shared/" | grep -q 'id="root"' || fail "web app not reachable at $ip:$shared"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://$ip:27104/patient-bucket")
 [ "$code" = 403 ] || fail "file storage answered an unsigned network request with $code"
-echo "network name ok: web app on $ip:27100, unsigned file requests refused"
+echo "network name ok: $care_url, web app on $ip:$shared, unsigned file requests refused"
 
 for chrome in google-chrome chromium "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   "/c/Program Files/Google/Chrome/Application/chrome.exe"; do

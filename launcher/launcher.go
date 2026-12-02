@@ -83,6 +83,7 @@ type launcher struct {
 	stopping   bool
 	restarting bool
 	gen        int // changes on every stop, so per-run loops know to exit
+	sharedPort int // port other devices open CARE on: 80 when it was free, else port
 	settings   settings
 	backupMu   sync.Mutex
 	mu         sync.Mutex
@@ -188,7 +189,7 @@ func (l *launcher) buildEnv() []string {
 	origins := []string{web, fmt.Sprintf("http://localhost:%d", l.port)}
 	if name := l.getSettings().NetworkName; name != "" {
 		// Browsers on other devices load CARE and upload files through the .local name.
-		origins = append(origins, fmt.Sprintf("http://%s.local:%d", name, l.port))
+		origins = append(origins, fmt.Sprintf("http://%s.local", name), fmt.Sprintf("http://%s.local:%d", name, l.port))
 		s3External = fmt.Sprintf("http://%s.local:%d", name, l.port+4)
 	}
 	originsJSON, _ := json.Marshal(origins)

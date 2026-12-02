@@ -77,7 +77,8 @@ Each is about 190–210 MB to download.
    **CARE is ready**, choose **Open CARE** and sign in as `admin` with the password shown.
 4. Optional, in the window's **Settings**:
    - **Network name:** enter a name such as `clinic` so phones, tablets and other computers on
-     the same network can open CARE at `http://clinic.local:27100` (announced over mDNS).
+     the same network can open CARE at `http://clinic.local` (announced over mDNS). On Linux,
+     which keeps port 80 for root, the address is `http://clinic.local:27100`.
    - **Daily backup:** choose a folder, for example on a USB drive. Once a day CARE's database,
      uploaded files and keys are saved there as one ZIP; the newest 14 are kept.
 5. You can minimize the window; CARE keeps running. Closing it, or **Stop CARE**, stops
