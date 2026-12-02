@@ -30,6 +30,7 @@ type status struct {
 	DataDir    string          `json:"dataDir"`
 	Username   string          `json:"username"`
 	Password   string          `json:"password"`
+	BackupKey  string          `json:"backupKey"`
 	Settings   settings        `json:"settings"`
 	BackupDays int             `json:"backupKeepCount"`
 	Services   []serviceStatus `json:"services"`
@@ -48,6 +49,7 @@ func (l *launcher) status() status {
 		DataDir:    l.data,
 		Username:   "admin",
 		Password:   l.secrets.AdminPassword,
+		BackupKey:  l.secrets.BackupKey,
 		Settings:   l.getSettings(),
 		BackupDays: backupsKept,
 	}

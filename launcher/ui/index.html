@@ -57,6 +57,7 @@
   .button.danger:hover { background: var(--red-50); }
   .button.small { padding: 4px 10px; font-size: 12px; }
   .creds { display: flex; gap: 24px; padding: 14px 24px; border-top: 1px solid var(--gray-200); background: var(--secondary-50); flex-wrap: wrap; align-items: center; border-radius: 0 0 var(--radius) var(--radius); }
+  .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; color: var(--gray-900); }
   .creds dt { font-size: 12px; color: var(--secondary-700); }
   .creds dd { margin: 0; font-weight: 600; color: var(--gray-900); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .section-head { padding: 16px 24px; border-bottom: 1px solid var(--gray-200); display: flex; align-items: center; justify-content: space-between; }
@@ -139,7 +140,7 @@
       </div>
       <div class="setting">
         <h3>Daily backup</h3>
-        <p class="muted" id="backup-about">Once a day, CARE's database and uploaded files are saved as one ZIP file in a folder you choose.</p>
+        <p class="muted" id="backup-about">Once a day, CARE's database and uploaded files are saved as one encrypted file in a folder you choose.</p>
         <div class="row">
           <label class="field"><input id="backup-dir" placeholder="Choose a folder, for example on a USB drive" autocomplete="off" spellcheck="false" aria-label="Backup folder"></label>
           <button class="button outline" id="backup-choose" type="button">Choose folder…</button>
@@ -148,6 +149,12 @@
         <div class="row">
           <button class="button outline small" id="backup-now" type="button">Back up now</button>
           <span class="note" id="backup-note"></span>
+        </div>
+        <div class="callout">Backups open only with this backup key. Keep a copy away from this computer, for example printed or in a password manager: if this computer is lost, the backups can't be restored without it.</div>
+        <div class="row">
+          <code class="key" id="backup-key">AGE-SECRET-KEY-••••••••••••</code>
+          <button class="button outline small" id="key-reveal" type="button">Show key</button>
+          <button class="button outline small" id="key-copy" type="button">Copy key</button>
         </div>
       </div>
     </div>
@@ -197,7 +204,9 @@
     } else if (!cfg.network_name && !$("name-note").dataset.sticky) {
       note("name-note", "");
     }
-    $("backup-about").textContent = `Once a day, CARE's database and uploaded files are saved as one ZIP file in a folder you choose. The last ${st.backupKeepCount} are kept.`;
+    $("backup-about").textContent = `Once a day, CARE's database and uploaded files are saved as one encrypted file in a folder you choose. The last ${st.backupKeepCount} are kept.`;
+    backupKey = st.backupKey;
+    $("backup-key").textContent = keyShown ? backupKey : "AGE-SECRET-KEY-••••••••••••";
     if (!$("backup-note").dataset.sticky) {
       if (cfg.last_backup_error) note("backup-note", `Last backup failed: ${cfg.last_backup_error}`, "error");
       else if (cfg.last_backup_file) note("backup-note", `Last backup ${new Date(cfg.last_backup).toLocaleString()}: ${cfg.last_backup_file}`, "ok");
@@ -251,6 +260,7 @@
   };
   const openLogs = new Set();
   let password = "";
+  let backupKey = "", keyShown = false;
   let shown = false;
 
   function el(tag, cls, text) {
@@ -325,6 +335,12 @@
     }
   }
 
+  $("key-reveal").onclick = () => { keyShown = !keyShown; $("key-reveal").textContent = keyShown ? "Hide key" : "Show key"; $("backup-key").textContent = keyShown ? backupKey : "AGE-SECRET-KEY-••••••••••••"; };
+  $("key-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(backupKey); $("key-copy").textContent = "Copied"; }
+    catch { keyShown = true; $("backup-key").textContent = backupKey; $("key-copy").textContent = "Select and copy"; }
+    setTimeout(() => ($("key-copy").textContent = "Copy key"), 2000);
+  };
   $("reveal").onclick = () => { shown = !shown; $("reveal").textContent = shown ? "Hide password" : "Show password"; $("pass").textContent = shown ? password : "••••••••••••"; };
   $("copy").onclick = async () => {
     try { await navigator.clipboard.writeText(password); $("copy").textContent = "Copied"; }

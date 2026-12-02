@@ -69,10 +69,17 @@ mkdir -p "$backups" && backups=$(cd "$backups" && pwd)
 action settings "{\"backup_dir\": $(json_str "$(native "$backups")")}" | grep -q restarting || fail "saving the backup folder failed"
 out=$(action backup)
 echo "$out" | grep -q '"file"' || fail "backup failed: $out"
-zip=$(ls "$backups"/care-anywhere-backup-*.zip | head -1)
+enc=$(ls "$backups"/care-anywhere-backup-*.zip.age | head -1)
+[ -f "$backups/HOW-TO-RESTORE.txt" ] || fail "no restore notes next to the backups"
+# Open it the way the restore notes say, with the standard age tool and the key from the window.
+curl -fsS "$dash/api/status" | py -c 'import json,sys; print(json.load(sys.stdin)["backupKey"])' > "$backups/key.txt"
+zip=$backups/opened.zip
+(go run filippo.io/age/cmd/age@v1.4.0 -d -i "$(native "$backups/key.txt")" -o "$(native "$zip")" "$(native "$enc")") \
+  || fail "the backup key doesn't open the backup"
+rm "$backups/key.txt"
 py -m zipfile -l "$zip" | grep -q "database.dump" || fail "backup has no database dump"
 py -m zipfile -l "$zip" | grep -q "secrets.json" || fail "backup has no secrets"
-echo "backup ok: $zip"
+echo "backup ok: $enc (encrypted, opens with the backup key)"
 
 echo "checking the network name"
 action settings '{"network_name": "care-anywhere-ci"}' | grep -q '"restarting":true' || fail "saving the network name failed"

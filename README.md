@@ -80,7 +80,10 @@ Each is about 190–210 MB to download.
      the same network can open CARE at `http://clinic.local` (announced over mDNS). On Linux,
      which keeps port 80 for root, the address is `http://clinic.local:27100`.
    - **Daily backup:** choose a folder, for example on a USB drive. Once a day CARE's database,
-     uploaded files and keys are saved there as one ZIP; the newest 14 are kept.
+     uploaded files and keys are saved there as one encrypted file; the newest 14 are kept.
+     Backups open only with the **backup key** shown under the folder: keep a copy of it away
+     from this computer (printed, or in a password manager). `HOW-TO-RESTORE.txt` in the backup
+     folder explains how to open one.
 5. You can minimize the window; CARE keeps running. Closing it, or **Stop CARE**, stops
    everything.
 

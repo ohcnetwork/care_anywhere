@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"errors"
+	"filippo.io/age"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,14 +23,21 @@ const (
 	backupPrefix = "care-anywhere-backup-"
 )
 
-const restoreNotes = `CARE Anywhere backup
-====================
+// restoreNotes is saved unencrypted next to the backups, and inside each one.
+const restoreNotes = `CARE Anywhere backups
+=====================
 
-database.dump  PostgreSQL custom-format dump of CARE's database (pg_dump -Fc)
-files/         Files uploaded to CARE
-secrets.json   Keys and passwords of the CARE Anywhere install this came from
+Each care-anywhere-backup-<date>.zip.age file is a ZIP encrypted with age (https://age-encryption.org)
+to the backup key shown in CARE Anywhere's Settings (it starts with AGE-SECRET-KEY-). Without that
+key the backups can't be opened, so keep a copy of it away from this computer.
 
-Keep this file somewhere safe: it contains patient data and the keys above.
+To open one, save the key in a file, for example key.txt, and run the age tool:
+  age -d -i key.txt -o backup.zip care-anywhere-backup-<date>.zip.age
+
+The ZIP holds:
+  database.dump  PostgreSQL custom-format dump of CARE's database (pg_dump -Fc)
+  files/         Files uploaded to CARE
+  secrets.json   Keys and passwords of the CARE Anywhere install it came from
 
 To restore into a fresh CARE Anywhere data folder, stop CARE Anywhere, then:
   1. Copy files/ and secrets.json into the data folder.
@@ -101,28 +109,47 @@ func (l *launcher) writeBackup() (string, error) {
 		return "", fmt.Errorf("pg_dump: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 
-	final := filepath.Join(dir, backupPrefix+time.Now().Format("2006-01-02-150405")+".zip")
+	final := filepath.Join(dir, backupPrefix+time.Now().Format("2006-01-02-150405")+".zip.age")
 	partial := final + ".partial"
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}
-	zw := zip.NewWriter(f)
-	err = errors.Join(
-		addFile(zw, dump, "database.dump"),
-		addFile(zw, filepath.Join(l.data, "secrets.json"), "secrets.json"),
-		addTree(zw, filepath.Join(l.data, "files"), "files"),
-		addBytes(zw, "README.txt", []byte(restoreNotes)),
-	)
-	if err = errors.Join(err, zw.Close(), f.Close()); err != nil {
+	if err := l.writeEncryptedZip(f, dump); err != nil {
+		f.Close()
+		os.Remove(partial)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
 		os.Remove(partial)
 		return "", err
 	}
 	if err := os.Rename(partial, final); err != nil {
 		return "", err
 	}
+	_ = os.WriteFile(filepath.Join(dir, "HOW-TO-RESTORE.txt"), []byte(restoreNotes), 0o644)
 	pruneBackups(dir)
 	return final, nil
+}
+
+// writeEncryptedZip writes the backup ZIP to w, encrypted to the backup key.
+func (l *launcher) writeEncryptedZip(w io.Writer, dump string) error {
+	id, err := age.ParseHybridIdentity(l.secrets.BackupKey)
+	if err != nil {
+		return fmt.Errorf("backup key: %w", err)
+	}
+	enc, err := age.Encrypt(w, id.Recipient())
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(enc)
+	err = errors.Join(
+		addFile(zw, dump, "database.dump"),
+		addFile(zw, filepath.Join(l.data, "secrets.json"), "secrets.json"),
+		addTree(zw, filepath.Join(l.data, "files"), "files"),
+		addBytes(zw, "README.txt", []byte(restoreNotes)),
+	)
+	return errors.Join(err, zw.Close(), enc.Close())
 }
 
 func addBytes(zw *zip.Writer, name string, b []byte) error {
@@ -170,7 +197,9 @@ func addTree(zw *zip.Writer, root, prefix string) error {
 // pruneBackups keeps the newest backupsKept backups made by CARE Anywhere in dir.
 func pruneBackups(dir string) {
 	matches, _ := filepath.Glob(filepath.Join(dir, backupPrefix+"*.zip"))
-	sort.Strings(matches) // names sort by date
+	encrypted, _ := filepath.Glob(filepath.Join(dir, backupPrefix+"*.zip.age"))
+	matches = append(matches, encrypted...) // unencrypted ones are from older versions
+	sort.Strings(matches)                   // names sort by date
 	for len(matches) > backupsKept {
 		os.Remove(matches[0])
 		matches = matches[1:]

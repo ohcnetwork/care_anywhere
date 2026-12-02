@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"filippo.io/age"
 	"fmt"
 	"log"
 	"net"
@@ -67,6 +68,7 @@ type secrets struct {
 	S3Secret      string `json:"s3_secret"`
 	AdminPassword string `json:"admin_password"`
 	JWKS          string `json:"jwks"`
+	BackupKey     string `json:"backup_key"` // age post-quantum (ML-KEM + X25519) identity that backups are encrypted to
 }
 
 type launcher struct {
@@ -154,25 +156,37 @@ func randomString(n int) string {
 func (l *launcher) loadSecrets() error {
 	path := filepath.Join(l.data, "secrets.json")
 	if b, err := os.ReadFile(path); err == nil {
-		return json.Unmarshal(b, &l.secrets)
+		if err := json.Unmarshal(b, &l.secrets); err != nil {
+			return err
+		}
+		if l.secrets.BackupKey != "" {
+			return nil
+		}
+		// Installs from before encrypted backups get a backup key now.
+	} else {
+		l.secrets = secrets{
+			DjangoSecret:  randomString(48),
+			DBPassword:    randomString(24),
+			S3Key:         randomString(12),
+			S3Secret:      randomString(24),
+			AdminPassword: randomString(12),
+		}
+		// Reuse core's own key generator for the JWT signing keys.
+		cmd := exec.Command(l.python, "-c",
+			"from care.utils.jwks.generate_jwk import generate_encoded_jwks; print(generate_encoded_jwks())")
+		cmd.Env = append(os.Environ(), "PYTHONPATH="+l.pythonPath())
+		hideConsole(cmd)
+		out, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("generating signing keys: %w", err)
+		}
+		l.secrets.JWKS = strings.TrimSpace(string(out))
 	}
-	l.secrets = secrets{
-		DjangoSecret:  randomString(48),
-		DBPassword:    randomString(24),
-		S3Key:         randomString(12),
-		S3Secret:      randomString(24),
-		AdminPassword: randomString(12),
-	}
-	// Reuse core's own key generator for the JWT signing keys.
-	cmd := exec.Command(l.python, "-c",
-		"from care.utils.jwks.generate_jwk import generate_encoded_jwks; print(generate_encoded_jwks())")
-	cmd.Env = append(os.Environ(), "PYTHONPATH="+l.pythonPath())
-	hideConsole(cmd)
-	out, err := cmd.Output()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
-		return fmt.Errorf("generating signing keys: %w", err)
+		return err
 	}
-	l.secrets.JWKS = strings.TrimSpace(string(out))
+	l.secrets.BackupKey = id.String()
 	b, _ := json.MarshalIndent(l.secrets, "", "  ")
 	return os.WriteFile(path, b, 0o600)
 }

@@ -124,7 +124,9 @@ block multicast (some guest Wi-Fi) won't resolve `.local` names; there's no HTTP
 ## Backups
 
 The user picks a backup folder (the OS's folder picker, or a typed path), for example on a USB
-drive. Once a day while CARE is running, and on **Back up now**, the launcher writes one ZIP:
+drive. Once a day while CARE is running, and on **Back up now**, the launcher writes one ZIP,
+encrypted with [age](https://age-encryption.org) as it's written (nothing unencrypted reaches the
+backup folder):
 
 | In the ZIP | What |
 | --- | --- |
@@ -133,9 +135,19 @@ drive. Once a day while CARE is running, and on **Back up now**, the launcher wr
 | `secrets.json` | Keys and passwords of this install, needed to restore |
 | `README.txt` | Restore steps with the bundled `pg_restore` |
 
-Backups are named `care-anywhere-backup-<date>-<time>.zip`; the newest 14 are kept. The ZIP
-holds patient data and keys, so the backup folder must be kept safe. Restoring is manual for now
-(steps in `README.txt`).
+Backups are named `care-anywhere-backup-<date>-<time>.zip.age`; the newest 14 are kept,
+counting unencrypted `.zip` backups from earlier versions, which aren't deleted otherwise.
+
+- **Backup key.** Each install generates an age post-quantum key (ML-KEM-768 + X25519,
+  `AGE-SECRET-KEY-PQ-1…`) on first run, or on its first start after updating, and keeps it in
+  `secrets.json`. The window shows it with Show and Copy, and asks the user to keep a copy away
+  from the computer: without it the backups can't be opened.
+- **What it protects.** A lost or stolen USB drive or a shared backup folder. The key stays on
+  this computer, which already holds the data unencrypted, so encryption adds nothing there.
+- **Opening a backup.** `age -d -i key.txt -o backup.zip <backup>.zip.age` with the standard age
+  tool. `HOW-TO-RESTORE.txt` is written next to the backups with this and the restore steps.
+- **Restoring** is manual for now: open the backup, then follow `README.txt` inside it
+  (`pg_restore` with the bundled tools).
 
 ## Per-OS differences
 
